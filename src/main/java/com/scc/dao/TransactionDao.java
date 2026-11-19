@@ -44,6 +44,13 @@ public class TransactionDao {
                 VALUES (?, ?, 'SALE', ?, ?, 0)
                 """;
 
+        String insertExternalReturnDetail = """
+                INSERT INTO transaction_details
+                (transaction_id, cylinder_id, detail_type,
+                 unit_price, quantity, exchange_source, external_brand)
+                VALUES (?, NULL, 'EXCHANGE_RETURN', 0, 1, 'EXTERNAL', ?)
+                """;
+
         String detailSql = """
                 INSERT INTO transaction_details
                 (transaction_id, cylinder_id, detail_type,
@@ -243,30 +250,50 @@ public class TransactionDao {
         }
     }
 
+
     // Retrieve all transactions
     public List<Transaction> getAllTransactions() {
 
         List<Transaction> transactions = new ArrayList<>();
 
         String sql = """
-            SELECT
-                t.transaction_id,
-                t.customer_id,
-                c.name AS customer_name,
-                t.user_id,
-                u.name AS staff_name,
-                t.transaction_type,
-                t.amount,
-                t.deposit_amount,
-                t.exchange_credit,
-                t.date
-            FROM transactions t
-            JOIN customers c
-                ON t.customer_id = c.customer_id
-            JOIN users u
-                ON t.user_id = u.user_id
-            ORDER BY t.transaction_id DESC
-            """;
+        SELECT
+            t.transaction_id,
+            t.customer_id,
+            c.name AS customer_name,
+            t.user_id,
+            u.name AS staff_name,
+            t.transaction_type,
+            t.amount,
+            t.deposit_amount,
+            t.exchange_credit,
+            t.date,
+
+            CASE
+                WHEN t.transaction_type = 'EXCHANGE' THEN
+                    COALESCE(
+                        (
+                            SELECT td.exchange_source
+                            FROM transaction_details td
+                            WHERE td.transaction_id = t.transaction_id
+                            AND td.detail_type = 'EXCHANGE_RETURN'
+                            LIMIT 1
+                        ),
+                        'UNKNOWN'
+                    )
+                ELSE '-'
+            END AS exchange_type
+
+        FROM transactions t
+
+        JOIN customers c
+            ON t.customer_id = c.customer_id
+
+        JOIN users u
+            ON t.user_id = u.user_id
+
+        ORDER BY t.transaction_id DESC
+        """;
 
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement pstmt = conn.prepareStatement(sql);
@@ -284,19 +311,22 @@ public class TransactionDao {
                         rs.getDouble("amount"),
                         rs.getDouble("deposit_amount"),
                         rs.getDouble("exchange_credit"),
-                        rs.getString("date")
+                        rs.getString("date"),
+                        rs.getString("exchange_type")
                 );
 
                 transactions.add(transaction);
             }
 
         } catch (SQLException e) {
-            System.err.println("Error retrieving transactions: "
-                    + e.getMessage());
+            System.err.println(
+                    "Error retrieving transactions: " + e.getMessage()
+            );
         }
 
         return transactions;
     }
+
 
     public boolean processExchange(
             int customerId,
@@ -536,6 +566,247 @@ public class TransactionDao {
             return false;
         }
     }
+
+
+
+    public boolean processExternalExchange(
+            int customerId,
+            int userId,
+            String externalBrand,
+            int newCylinderId) {
+
+        String findCustomer = """
+        SELECT customer_id
+        FROM customers
+        WHERE customer_id = ?
+        """;
+
+        String findNewCylinder = """
+        SELECT price
+        FROM lpg_cylinders
+        WHERE cylinder_id = ?
+        AND status = 'AVAILABLE'
+        AND condition = 'GOOD'
+        """;
+
+        String insertTransaction = """
+        INSERT INTO transactions
+        (customer_id, user_id, transaction_type,
+         amount, deposit_amount, exchange_credit)
+        VALUES (?, ?, 'EXCHANGE', ?, 300, 100)
+        """;
+
+        String insertExternalReturnDetail = """
+        INSERT INTO transaction_details
+        (transaction_id, cylinder_id, detail_type,
+         unit_price, quantity, exchange_source, external_brand)
+        VALUES (?, NULL, 'EXCHANGE_RETURN', 0, 1, 'EXTERNAL', ?)
+        """;
+
+        String insertReplacementDetail = """
+        INSERT INTO transaction_details
+        (transaction_id, cylinder_id, detail_type,
+         unit_price, quantity, exchange_source, external_brand)
+        VALUES (?, ?, 'EXCHANGE_ISSUE', ?, 1, 'BUSINESS', NULL)
+        """;
+
+        String updateCylinder = """
+        UPDATE lpg_cylinders
+        SET customer_id = ?,
+            status = 'DELIVERED',
+            deposit_paid = 300
+        WHERE cylinder_id = ?
+        AND status = 'AVAILABLE'
+        AND condition = 'GOOD'
+        """;
+
+        String updateCustomerDeposit = """
+        UPDATE customers
+        SET deposit_balance = deposit_balance + 300
+        WHERE customer_id = ?
+        """;
+
+        // 1. Validate external brand
+
+        if (externalBrand == null || externalBrand.isBlank()) {
+            System.out.println("External brand cannot be empty.");
+            return false;
+        }
+
+        try (Connection conn = DatabaseConnection.getConnection()) {
+
+            conn.setAutoCommit(false);
+
+            try {
+
+                // 2. Verify customer
+
+                try (PreparedStatement pstmt =
+                             conn.prepareStatement(findCustomer)) {
+
+                    pstmt.setInt(1, customerId);
+
+                    try (ResultSet rs = pstmt.executeQuery()) {
+
+                        if (!rs.next()) {
+                            throw new SQLException("Customer not found.");
+                        }
+                    }
+                }
+
+                // 3. Verify replacement cylinder
+
+                double replacementPrice;
+
+                try (PreparedStatement pstmt =
+                             conn.prepareStatement(findNewCylinder)) {
+
+                    pstmt.setInt(1, newCylinderId);
+
+                    try (ResultSet rs = pstmt.executeQuery()) {
+
+                        if (!rs.next()) {
+                            throw new SQLException(
+                                    "Replacement cylinder is unavailable."
+                            );
+                        }
+
+                        replacementPrice = rs.getDouble("price");
+                    }
+                }
+
+                // 4. Calculate payment
+
+                double exchangeCredit = 100.00;
+                double deposit = 300.00;
+
+                double amount =
+                        replacementPrice - exchangeCredit + deposit;
+
+                // 5. Save main transaction
+
+                try (PreparedStatement pstmt =
+                             conn.prepareStatement(insertTransaction)) {
+
+                    pstmt.setInt(1, customerId);
+                    pstmt.setInt(2, userId);
+                    pstmt.setDouble(3, amount);
+
+                    pstmt.executeUpdate();
+                }
+
+                // 6. Retrieve generated transaction ID
+
+                int transactionId;
+
+                try (Statement stmt = conn.createStatement();
+                     ResultSet rs = stmt.executeQuery(
+                             "SELECT last_insert_rowid()")) {
+
+                    if (!rs.next()) {
+                        throw new SQLException(
+                                "Could not retrieve transaction ID."
+                        );
+                    }
+
+                    transactionId = rs.getInt(1);
+                }
+
+                // 7. Record external cylinder returned
+
+                try (PreparedStatement pstmt =
+                             conn.prepareStatement(insertExternalReturnDetail)) {
+
+                    pstmt.setInt(1, transactionId);
+                    pstmt.setString(2, externalBrand);
+
+                    pstmt.executeUpdate();
+                }
+
+                // 8. Record replacement business cylinder
+
+                try (PreparedStatement pstmt =
+                             conn.prepareStatement(insertReplacementDetail)) {
+
+                    pstmt.setInt(1, transactionId);
+                    pstmt.setInt(2, newCylinderId);
+                    pstmt.setDouble(3, replacementPrice);
+
+                    pstmt.executeUpdate();
+                }
+
+                // 9. Update replacement cylinder inventory
+
+                try (PreparedStatement pstmt =
+                             conn.prepareStatement(updateCylinder)) {
+
+                    pstmt.setInt(1, customerId);
+                    pstmt.setInt(2, newCylinderId);
+
+                    int updatedRows = pstmt.executeUpdate();
+
+                    if (updatedRows != 1) {
+                        throw new SQLException(
+                                "Could not update replacement cylinder."
+                        );
+                    }
+                }
+
+                // 10. Add new deposit to customer's balance
+
+                try (PreparedStatement pstmt =
+                             conn.prepareStatement(updateCustomerDeposit)) {
+
+                    pstmt.setInt(1, customerId);
+
+                    int updatedRows = pstmt.executeUpdate();
+
+                    if (updatedRows != 1) {
+                        throw new SQLException(
+                                "Could not update customer deposit balance."
+                        );
+                    }
+                }
+
+                // 11. Record activity log
+
+                ActivityLogDao activityLogDao = new ActivityLogDao();
+
+                activityLogDao.logAction(
+                        conn,
+                        userId,
+                        "CYLINDER_EXCHANGE",
+                        "External exchange for Customer ID: " + customerId
+                                + " | Brand: " + externalBrand
+                                + " | Replacement Cylinder ID: " + newCylinderId
+                );
+
+                // 12. Save all database changes
+
+                conn.commit();
+
+                return true;
+
+            } catch (SQLException e) {
+
+                conn.rollback();
+                throw e;
+
+            } finally {
+
+                conn.setAutoCommit(true);
+            }
+
+        } catch (SQLException e) {
+
+            System.err.println(
+                    "External exchange error: " + e.getMessage()
+            );
+
+            return false;
+        }
+    }
+
 
     public boolean processReturn(
             int customerId,

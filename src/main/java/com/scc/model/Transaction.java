@@ -10,5 +10,6 @@ public record Transaction(
         double amount,
         double deposit_amount,
         double exchange_credit,
-        String date
+        String date,
+        String exchangeType
 ) {}

@@ -278,6 +278,7 @@ public class StaffMenu {
 
     }
 
+
     private void viewTransactions() {
 
         List<Transaction> transactions =
@@ -291,35 +292,42 @@ public class StaffMenu {
         System.out.println("\n================ TRANSACTION HISTORY ================");
 
         System.out.printf(
-                "%-5s %-18s %-15s %-12s %-12s %-12s%n",
-                "ID", "CUSTOMER", "STAFF", "TYPE",
-                "AMOUNT", "DEPOSIT"
+                "%-5s %-16s %-12s %-12s %-14s %-12s %-10s%n",
+                "ID",
+                "CUSTOMER",
+                "STAFF",
+                "TYPE",
+                "EXCHANGE",
+                "AMOUNT",
+                "DEPOSIT"
         );
 
         System.out.println(
-                "--------------------------------------------------------------------------"
+                "------------------------------------------------------------------------------------------"
         );
 
         for (Transaction transaction : transactions) {
 
             System.out.printf(
-                    "%-5d %-18s %-15s %-12s ₱%-11.2f ₱%-11.2f%n",
+                    "%-5d %-16s %-12s %-12s %-14s ₱%-11.2f ₱%-9.2f%n",
                     transaction.transaction_id(),
                     transaction.customer_name(),
                     transaction.staff_name(),
                     transaction.transaction_type(),
+                    transaction.exchangeType(),
                     transaction.amount(),
                     transaction.deposit_amount()
             );
         }
 
         System.out.println(
-                "--------------------------------------------------------------------------"
+                "------------------------------------------------------------------------------------------"
         );
     }
 
 
-    private void exchangeCylinder(User staff) {
+
+    private void exchangeBusinessCylinder(User staff) {
 
         CustomerDao customerDao = new CustomerDao();
 
@@ -546,6 +554,245 @@ public class StaffMenu {
         } else {
 
             System.out.println("\nExchange failed. No changes were saved.");
+        }
+    }
+
+
+
+    private void exchangeExternalCylinder(User staff) {
+
+        CustomerDao customerDao = new CustomerDao();
+
+        System.out.println("\n========== EXTERNAL CYLINDER EXCHANGE ==========");
+
+        // STEP 1: Display registered customers
+
+        List<Customer> customers = customerDao.getAllCustomers();
+
+        if (customers.isEmpty()) {
+            System.out.println("No customers registered.");
+            return;
+        }
+
+        System.out.println("\nREGISTERED CUSTOMERS");
+
+        for (Customer customer : customers) {
+            System.out.printf(
+                    "ID: %d | Name: %s%n",
+                    customer.customer_id(),
+                    customer.name()
+            );
+        }
+
+        // STEP 2: Select customer
+
+        System.out.print("\nEnter Customer ID: ");
+
+        if (!scanner.hasNextInt()) {
+            System.out.println("Invalid customer ID.");
+            scanner.nextLine();
+            return;
+        }
+
+        int customerId = scanner.nextInt();
+        scanner.nextLine();
+
+        Customer customer = customerDao.getCustomerById(customerId);
+
+        if (customer == null) {
+            System.out.println("Customer not found.");
+            return;
+        }
+
+        // STEP 3: Enter external brand
+
+        System.out.print("\nEnter External Cylinder Brand: ");
+
+        String externalBrand = scanner.nextLine().trim();
+
+        if (externalBrand.isEmpty()) {
+            System.out.println("Brand name cannot be empty.");
+            return;
+        }
+
+
+// STEP 4: Display available replacement sizes
+
+        String[] sizes = {"S1", "S2", "S3"};
+
+        System.out.println("\nAVAILABLE REPLACEMENT SIZES");
+
+        for (String size : sizes) {
+
+            List<Cylinder> available =
+                    cylinderDao.getAvailableCylindersBySize(size);
+
+            double price = switch (size) {
+                case "S1" -> 600.00;
+                case "S2" -> 850.00;
+                case "S3" -> 1700.00;
+                default -> 0.00;
+            };
+
+            System.out.printf(
+                    "%s | Price: ₱%.2f | Available: %d%n",
+                    size,
+                    price,
+                    available.size()
+            );
+        }
+
+// STEP 5: Select replacement size
+
+        System.out.print("\nEnter replacement size (S1/S2/S3): ");
+
+        String newSize = scanner.nextLine().trim().toUpperCase();
+
+        if (!newSize.equals("S1") &&
+                !newSize.equals("S2") &&
+                !newSize.equals("S3")) {
+
+            System.out.println("Invalid cylinder size.");
+            return;
+        }
+
+// STEP 6: Retrieve available replacements
+
+        List<Cylinder> replacements =
+                cylinderDao.getAvailableCylindersBySize(newSize);
+
+        if (replacements.isEmpty()) {
+            System.out.println("No available cylinders for this size.");
+            return;
+        }
+
+        Cylinder newCylinder = replacements.get(0);
+
+// Display selected replacement
+
+        System.out.println("\nSELECTED REPLACEMENT CYLINDER");
+
+        System.out.println("Cylinder ID: " + newCylinder.cylinder_id());
+        System.out.println("Size: " + newCylinder.size());
+        System.out.printf("Price: ₱%.2f%n", newCylinder.price());
+
+
+// STEP 7: Calculate external exchange payment
+
+        double exchangeCredit = 100.00;
+        double deposit = 300.00;
+
+        double finalAmount =
+                newCylinder.price() - exchangeCredit + deposit;
+
+// STEP 8: Display exchange summary
+
+        System.out.println("\n========== EXTERNAL EXCHANGE SUMMARY ==========");
+
+        System.out.println("Customer: " + customer.name());
+        System.out.println("External Brand: " + externalBrand);
+
+        System.out.println("Replacement Cylinder ID: " + newCylinder.cylinder_id());
+        System.out.println("Replacement Size: " + newCylinder.size());
+
+        System.out.printf(
+                "Replacement Price: ₱%.2f%n",
+                newCylinder.price()
+        );
+
+        System.out.printf(
+                "Exchange Credit: -₱%.2f%n",
+                exchangeCredit
+        );
+
+        System.out.printf(
+                "New Deposit: ₱%.2f%n",
+                deposit
+        );
+
+        System.out.println("----------------------------------------------");
+
+        System.out.printf(
+                "TOTAL AMOUNT TO PAY: ₱%.2f%n",
+                finalAmount
+        );
+
+
+// STEP 9: Confirm exchange
+
+        System.out.print("\nConfirm external exchange? (Y/N): ");
+
+        String confirmation = scanner.nextLine().trim();
+
+        if (!confirmation.equalsIgnoreCase("Y")) {
+            System.out.println("Exchange cancelled.");
+            return;
+        }
+
+        // STEP 10: Process external exchange
+
+        boolean success = transactionDao.processExternalExchange(
+                customerId,
+                staff.user_id(),
+                externalBrand,
+                newCylinder.cylinder_id()
+        );
+
+        if (success) {
+
+            System.out.printf(
+                    "%nExternal exchange completed successfully!%n"
+            );
+
+            System.out.printf(
+                    "Amount Paid: ₱%.2f%n",
+                    finalAmount
+            );
+
+        } else {
+
+            System.out.println(
+                    "External exchange failed. Please try again."
+            );
+        }
+
+    }
+
+
+    private void exchangeCylinder(User staff) {
+
+        System.out.println("\n========== EXCHANGE CYLINDER ==========");
+        System.out.println("1. Business-Owned Cylinder (Internal)");
+        System.out.println("2. External-Brand Cylinder");
+        System.out.println("3. Back");
+
+        System.out.print("\nSelect exchange type: ");
+
+        if (!scanner.hasNextInt()) {
+            System.out.println("Invalid choice.");
+            scanner.nextLine();
+            return;
+        }
+
+        int choice = scanner.nextInt();
+        scanner.nextLine();
+
+        switch (choice) {
+
+            case 1:
+                exchangeBusinessCylinder(staff);
+                break;
+
+            case 2:
+                exchangeExternalCylinder(staff);
+                break;
+
+            case 3:
+                System.out.println("Returning to Staff Menu...");
+                break;
+
+            default:
+                System.out.println("Invalid choice.");
         }
     }
 

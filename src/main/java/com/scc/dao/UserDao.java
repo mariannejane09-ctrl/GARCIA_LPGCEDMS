@@ -192,6 +192,141 @@ public class UserDao {
     }
 
 
+    public boolean addUser(
+            String username,
+            String name,
+            String password,
+            String contact,
+            String role) {
+
+        String checkSql = """
+        SELECT COUNT(*)
+        FROM users
+        WHERE username = ?
+        """;
+
+        String insertSql = """
+        INSERT INTO users
+        (username, name, password, contact, role, status)
+        VALUES (?, ?, ?, ?, ?, 'APPROVED')
+        """;
+
+        if (username.isBlank() || name.isBlank()
+                || password.isBlank() || contact.isBlank()) {
+            System.out.println("All fields are required.");
+            return false;
+        }
+
+        try (Connection conn = DatabaseConnection.getConnection()) {
+
+            // Check if username already exists
+            try (PreparedStatement check = conn.prepareStatement(checkSql)) {
+                check.setString(1, username);
+
+                try (ResultSet rs = check.executeQuery()) {
+                    if (rs.next() && rs.getInt(1) > 0) {
+                        System.out.println("Username already exists.");
+                        return false;
+                    }
+                }
+            }
+
+            // Insert new Admin-created account
+            try (PreparedStatement pstmt = conn.prepareStatement(insertSql)) {
+                pstmt.setString(1, username);
+                pstmt.setString(2, name);
+                pstmt.setString(3, password);
+                pstmt.setString(4, contact);
+                pstmt.setString(5, role.toUpperCase());
+
+                pstmt.executeUpdate();
+
+                System.out.println("New user added successfully!");
+                return true;
+            }
+
+        } catch (SQLException e) {
+            System.err.println("Error adding user: " + e.getMessage());
+            return false;
+        }
+    }
+
+
+    public boolean deleteUser(int userId) {
+
+        String checkSql = """
+        SELECT role
+        FROM users
+        WHERE user_id = ?
+        """;
+
+        String countAdminSql = """
+        SELECT COUNT(*)
+        FROM users
+        WHERE role = 'ADMIN'
+        """;
+
+        String deleteSql = """
+        DELETE FROM users
+        WHERE user_id = ?
+        """;
+
+        try (Connection conn = DatabaseConnection.getConnection()) {
+
+            // Check if user exists and retrieve role
+            String role;
+
+            try (PreparedStatement check = conn.prepareStatement(checkSql)) {
+                check.setInt(1, userId);
+
+                try (ResultSet rs = check.executeQuery()) {
+                    if (!rs.next()) {
+                        System.out.println("User ID not found.");
+                        return false;
+                    }
+
+                    role = rs.getString("role");
+                }
+            }
+
+            // Prevent deletion of the last Admin account
+            if ("ADMIN".equalsIgnoreCase(role)) {
+                try (Statement stmt = conn.createStatement();
+                     ResultSet rs = stmt.executeQuery(countAdminSql)) {
+
+                    if (rs.next() && rs.getInt(1) <= 1) {
+                        System.out.println(
+                                "Cannot delete the last Admin account."
+                        );
+                        return false;
+                    }
+                }
+            }
+
+            // Delete selected account
+            try (PreparedStatement pstmt = conn.prepareStatement(deleteSql)) {
+                pstmt.setInt(1, userId);
+
+                int rowsDeleted = pstmt.executeUpdate();
+
+                if (rowsDeleted > 0) {
+                    System.out.println("User account deleted successfully!");
+                    return true;
+                }
+            }
+
+        } catch (SQLException e) {
+            System.err.println(
+                    "Unable to delete user. The account may have existing records: "
+                            + e.getMessage()
+            );
+        }
+
+        return false;
+    }
+
+
+
 }
 
 

@@ -5,8 +5,19 @@ import com.scc.dao.ActivityLogDao;
 import java.util.List;
 import java.util.Scanner;
 import com.scc.model.ActivityLog;
+import com.scc.dao.CylinderDao;
+import com.scc.model.Cylinder;
+import com.scc.dao.TransactionDao;
+import com.scc.model.Transaction;
+import com.scc.dao.DatabaseConnection;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 
 public class AdminMenu {
+    private final CylinderDao cylinderDao = new CylinderDao();
+    private final TransactionDao transactionDao = new TransactionDao();
     private final UserDao userDao;
     private final ActivityLogDao activityLogDao = new ActivityLogDao();
     private final Scanner scanner;
@@ -43,11 +54,13 @@ public class AdminMenu {
                 System.out.println("Logging out...");
             }
 
-            switch (choice){
+
+            switch (choice) {
+
                 case "1":
                     boolean manageUsers = true;
 
-                    while (manageUsers){
+                    while (manageUsers) {
                         System.out.println("\n+=========================+");
                         System.out.println("|       MANAGE USERS      |");
                         System.out.println("+=========================+");
@@ -60,28 +73,58 @@ public class AdminMenu {
                         System.out.println("[7] Back");
                         System.out.println("===========================");
                         System.out.print("Enter Choice: ");
+
                         String sub_choice = scanner.nextLine().trim();
 
-
-                        switch(sub_choice){
-                            case "1" -> viewALlUser();
-                            case "2" -> viewPendingUsers();
-                            case "3" -> approvedUser(admin);
-                            case "5" -> updateUser(admin);
-                            case "7" ->  {
+                        switch (sub_choice) {
+                            case "1":
+                                viewALlUser();
+                                break;
+                            case "2":
+                                viewPendingUsers();
+                                break;
+                            case "3":
+                                approvedUser(admin);
+                                break;
+                            case "4":
+                                addNewUser(admin);
+                                break;
+                            case "5":
+                                updateUser(admin);
+                                break;
+                            case "6":
+                                deleteUser(admin);
+                                break;
+                            case "7":
                                 manageUsers = false;
                                 System.out.println("Returning to Admin Main Menu...");
-                            }
-                            default -> System.out.println("Invalid Option!");
-
+                                break;
+                            default:
+                                System.out.println("Invalid Option!");
                         }
                     }
+                    break;
+
+                case "2":
+                    manageLPGAssets(admin);
+                    break;
+
+                case "3":
+                    viewTransactions();
+                    break;
+
+                case "4":
+                    generateReports();
                     break;
 
                 case "5":
                     manageAuditLogs(admin);
                     break;
+
+                default:
+                    System.out.println("Invalid Option!");
             }
+
         }
     }
 
@@ -331,6 +374,116 @@ public class AdminMenu {
         }
     }
 
+
+    private void addNewUser(User currentAdmin) {
+
+        System.out.println("\n========== ADD NEW USER ==========");
+
+        System.out.print("Enter Username: ");
+        String username = scanner.nextLine().trim();
+
+        System.out.print("Enter Full Name: ");
+        String name = scanner.nextLine().trim();
+
+        System.out.print("Enter Password: ");
+        String password = scanner.nextLine().trim();
+
+        System.out.print("Enter Contact: ");
+        String contact = scanner.nextLine().trim();
+
+        String role = readValidRole();
+
+        if (role == null) {
+            System.out.println("Operation cancelled.");
+            return;
+        }
+
+        System.out.println("\n========== USER DETAILS ==========");
+        System.out.println("Username: " + username);
+        System.out.println("Name: " + name);
+        System.out.println("Contact: " + contact);
+        System.out.println("Role: " + role);
+        System.out.println("Status: APPROVED");
+
+        System.out.print("\nConfirm adding this user? (Y/N): ");
+        String confirm = scanner.nextLine().trim();
+
+        if (!confirm.equalsIgnoreCase("Y")) {
+            System.out.println("Operation cancelled.");
+            return;
+        }
+
+        if (userDao.addUser(username, name, password, contact, role)) {
+
+            activityLogDao.logAction(
+                    currentAdmin.user_id(),
+                    "ACCOUNT_MANAGEMENT",
+                    "Admin " + currentAdmin.user_id()
+                            + " added new user: " + username
+                            + " with role " + role + "."
+            );
+        }
+    }
+
+
+    private void deleteUser(User currentAdmin) {
+
+        System.out.println("\n========== DELETE USER ACCOUNT ==========");
+
+        List<User> users = userDao.getAllUser();
+
+        displayUserTable(users, "REGISTERED USERS");
+
+        if (users.isEmpty()) {
+            return;
+        }
+
+        int userId = readIntInput(
+                "Enter User ID to delete (or 0 to cancel): "
+        );
+
+        if (userId == 0) {
+            System.out.println("Operation cancelled.");
+            return;
+        }
+
+        if (userId == currentAdmin.user_id()) {
+            System.out.println("You cannot delete your own active account.");
+            return;
+        }
+
+        boolean exists = users.stream()
+                .anyMatch(u -> u.user_id() == userId);
+
+        if (!exists) {
+            System.out.println("User ID not found.");
+            return;
+        }
+
+        System.out.print(
+                "Are you sure you want to delete User ID "
+                        + userId + "? (Y/N): "
+        );
+
+        String confirmation = scanner.nextLine().trim();
+
+        if (!confirmation.equalsIgnoreCase("Y")) {
+            System.out.println("Operation cancelled.");
+            return;
+        }
+
+        if (userDao.deleteUser(userId)) {
+
+            activityLogDao.logAction(
+                    currentAdmin.user_id(),
+                    "ACCOUNT_MANAGEMENT",
+                    "Admin " + currentAdmin.user_id()
+                            + " deleted User ID " + userId + "."
+            );
+        }
+    }
+
+
     private String readValidRole(){
         while(true) {
             System.out.print("Enter Role (ADMIN / STAFF / MAINTENANCE) [0 to cancel]: ");
@@ -375,6 +528,320 @@ public class AdminMenu {
          }
     }
 
+
+    private void manageLPGAssets(User currentAdmin) {
+
+        boolean managing = true;
+
+        while (managing) {
+
+            System.out.println("\n========== MANAGE LPG ASSETS ==========");
+            System.out.println("[1] View All Cylinders");
+            System.out.println("[2] View Available Cylinders");
+            System.out.println("[3] Add New Cylinder");
+            System.out.println("[4] Retire Cylinder");
+            System.out.println("[5] Back");
+            System.out.println("=======================================");
+            System.out.print("Enter Choice: ");
+
+            String choice = scanner.nextLine().trim();
+
+            switch (choice) {
+                case "1" -> viewAllCylinders();
+
+                case "2" -> viewAvailableAssets();
+
+                case "3" -> addNewCylinder(currentAdmin);
+
+                case "4" -> retireCylinder(currentAdmin);
+
+                case "5" -> {
+                    managing = false;
+                    System.out.println("Returning to Admin Dashboard...");
+                }
+
+                default -> System.out.println("Invalid Option!");
+            }
+        }
+    }
+
+
+    private void displayCylinderTable(List<Cylinder> cylinders, String title) {
+
+        System.out.println("\n========== " + title + " ==========");
+
+        if (cylinders.isEmpty()) {
+            System.out.println("No cylinder records found.");
+            return;
+        }
+
+        System.out.printf(
+                "%-8s %-10s %-12s %-20s %-15s %-12s%n",
+                "ID", "SIZE", "PRICE", "CONDITION",
+                "STATUS", "CUSTOMER"
+        );
+
+        System.out.println("--------------------------------------------------------------------------");
+
+        for (Cylinder c : cylinders) {
+
+            String customer = c.customer_id() == null
+                    ? "-"
+                    : String.valueOf(c.customer_id());
+
+            System.out.printf(
+                    "%-8d %-10s ₱%-11.2f %-20s %-15s %-12s%n",
+                    c.cylinder_id(),
+                    c.size(),
+                    c.price(),
+                    c.condition(),
+                    c.status(),
+                    customer
+            );
+        }
+
+        System.out.println("--------------------------------------------------------------------------");
+    }
+
+
+    private void viewAllCylinders() {
+
+        List<Cylinder> cylinders = cylinderDao.getAllCylinders();
+
+        displayCylinderTable(cylinders, "ALL LPG CYLINDERS");
+    }
+
+
+    private void viewAvailableAssets() {
+
+        List<Cylinder> cylinders = cylinderDao.getAvailableCylinders();
+
+        displayCylinderTable(cylinders, "AVAILABLE LPG CYLINDERS");
+    }
+
+
+
+    private void addNewCylinder(User admin) {
+
+        System.out.println("\n========== ADD NEW CYLINDERS ==========");
+        System.out.println("1. S1 - 7kg  - ₱600.00");
+        System.out.println("2. S2 - 11kg - ₱850.00");
+        System.out.println("3. S3 - 22kg - ₱1700.00");
+
+        System.out.print("\nSelect Cylinder Size: ");
+        String choice = scanner.nextLine().trim();
+
+        String size;
+        double price;
+
+        switch (choice) {
+            case "1":
+                size = "S1";
+                price = 600.00;
+                break;
+
+            case "2":
+                size = "S2";
+                price = 850.00;
+                break;
+
+            case "3":
+                size = "S3";
+                price = 1700.00;
+                break;
+
+            default:
+                System.out.println("Invalid cylinder size!");
+                return;
+        }
+
+        // Get quantity
+        int quantity = readIntInput("Enter quantity to add: ");
+
+        while (quantity <= 0) {
+            System.out.println("Invalid quantity! Please enter a number greater than 0.");
+            quantity = readIntInput("Enter quantity again: ");
+        }
+
+        // Calculate total value
+        double totalCost = price * quantity;
+
+        // Display confirmation
+        System.out.println("\n========== CONFIRM ADD CYLINDERS ==========");
+        System.out.println("Cylinder Size: " + size);
+        System.out.printf("Price per Cylinder: ₱%.2f%n", price);
+        System.out.println("Quantity: " + quantity);
+        System.out.printf("Total Value: ₱%.2f%n", totalCost);
+
+        System.out.print("\nConfirm adding these cylinders? (Y/N): ");
+        String confirmation = scanner.nextLine().trim();
+
+        if (confirmation.equalsIgnoreCase("Y")) {
+
+            if (cylinderDao.addCylinder(size, price, quantity)) {
+
+                System.out.println(quantity + " cylinder(s) successfully added!");
+
+                activityLogDao.logAction(
+                        admin.user_id(),
+                        "INVENTORY_MANAGEMENT",
+                        "Added " + quantity + " " + size + " cylinder(s)."
+                );
+
+            } else {
+                System.out.println("Failed to add cylinders.");
+            }
+
+        } else if (confirmation.equalsIgnoreCase("N")) {
+            System.out.println("Operation cancelled.");
+
+        } else {
+            System.out.println("Invalid confirmation. Operation cancelled.");
+        }
+    }
+
+
+
+    private void retireCylinder(User currentAdmin) {
+
+        System.out.println("\n========== RETIRE CYLINDER ==========");
+
+        List<Cylinder> cylinders = cylinderDao.getAllCylinders();
+
+        displayCylinderTable(cylinders, "CURRENT INVENTORY");
+
+        if (cylinders.isEmpty()) {
+            return;
+        }
+
+        int cylinderId = readIntInput(
+                "Enter Cylinder ID to retire (or 0 to cancel): "
+        );
+
+        if (cylinderId == 0) {
+            System.out.println("Operation cancelled.");
+            return;
+        }
+
+        boolean exists = cylinders.stream()
+                .anyMatch(c -> c.cylinder_id() == cylinderId);
+
+        if (!exists) {
+            System.out.println("Cylinder ID not found.");
+            return;
+        }
+
+        System.out.print(
+                "Are you sure you want to retire Cylinder ID "
+                        + cylinderId + "? (Y/N): "
+        );
+
+        String confirm = scanner.nextLine().trim();
+
+        if (!confirm.equalsIgnoreCase("Y")) {
+            System.out.println("Operation cancelled.");
+            return;
+        }
+
+        if (cylinderDao.retireCylinder(cylinderId)) {
+
+            activityLogDao.logAction(
+                    currentAdmin.user_id(),
+                    "INVENTORY_MANAGEMENT",
+                    "Admin retired Cylinder ID " + cylinderId + "."
+            );
+        }
+    }
+    private void viewTransactions() {
+
+        List<Transaction> transactions = transactionDao.getAllTransactions();
+
+        System.out.println("\n========== ALL TRANSACTIONS ==========");
+
+        if (transactions.isEmpty()) {
+            System.out.println("No transactions found.");
+            return;
+        }
+
+        System.out.printf(
+                "%-5s %-15s %-20s %-15s %-12s %-12s %-12s %-12s%n",
+                "ID", "CUSTOMER", "STAFF", "TYPE",
+                "AMOUNT", "DEPOSIT", "CREDIT", "EXCHANGE"
+        );
+
+        System.out.println("------------------------------------------------------------------------------------------------");
+
+        for (Transaction transaction : transactions) {
+
+            System.out.printf(
+                    "%-5d %-15s %-20s %-15s ₱%-11.2f ₱%-11.2f ₱%-11.2f %-12s%n",
+                    transaction.transaction_id(),
+                    transaction.customer_name(),
+                    transaction.staff_name(),
+                    transaction.transaction_type(),
+                    transaction.amount(),
+                    transaction.deposit_amount(),
+                    transaction.exchange_credit(),
+                    transaction.exchangeType()
+            );
+        }
+
+        System.out.println("------------------------------------------------------------------------------------------------");
+    }
+
+    private void generateReports() {
+
+        String sql = """
+        SELECT
+            transaction_type,
+            COUNT(*) AS total_transactions,
+            SUM(amount) AS total_amount,
+            SUM(deposit_amount) AS total_deposits,
+            SUM(exchange_credit) AS total_credits
+        FROM transactions
+        GROUP BY transaction_type
+        ORDER BY transaction_type
+        """;
+
+        System.out.println("\n========== TRANSACTION SUMMARY REPORT ==========");
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql);
+             ResultSet rs = pstmt.executeQuery()) {
+
+            System.out.printf(
+                    "%-15s %-15s %-15s %-15s %-15s%n",
+                    "TYPE", "COUNT", "AMOUNT",
+                    "DEPOSITS", "CREDITS"
+            );
+
+            System.out.println("--------------------------------------------------------------------------");
+
+            boolean hasRecords = false;
+
+            while (rs.next()) {
+                hasRecords = true;
+
+                System.out.printf(
+                        "%-15s %-15d ₱%-14.2f ₱%-14.2f ₱%-14.2f%n",
+                        rs.getString("transaction_type"),
+                        rs.getInt("total_transactions"),
+                        rs.getDouble("total_amount"),
+                        rs.getDouble("total_deposits"),
+                        rs.getDouble("total_credits")
+                );
+            }
+
+            if (!hasRecords) {
+                System.out.println("No transaction records found.");
+            }
+
+            System.out.println("--------------------------------------------------------------------------");
+
+        } catch (SQLException e) {
+            System.out.println("Error generating report: " + e.getMessage());
+        }
+    }
 
 }
 

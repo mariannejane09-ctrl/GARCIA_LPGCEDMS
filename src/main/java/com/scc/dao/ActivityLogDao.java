@@ -70,6 +70,29 @@ public class ActivityLogDao {
 
         return logs;
     }
+    // Record activity using an existing database connection
+    public boolean logAction(
+            Connection conn,
+            int userId,
+            String actionType,
+            String description) throws SQLException {
+
+        String sql = """
+        INSERT INTO activity_logs(user_id, action_type, description)
+        VALUES (?, ?, ?)
+        """;
+
+        try (PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setInt(1, userId);
+            pstmt.setString(2, actionType);
+            pstmt.setString(3, description);
+
+            pstmt.executeUpdate();
+
+            return true;
+        }
+    }
 
     // Retrieve logs belonging to a specific user
     public List<ActivityLog> getLogsByUserId(int userId) {
