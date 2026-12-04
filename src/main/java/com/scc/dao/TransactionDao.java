@@ -328,50 +328,64 @@ public class TransactionDao {
     }
 
 
+
     public boolean processExchange(
             int customerId,
             int userId,
             int oldCylinderId,
-            int newCylinderId) {
+            int newCylinderId,
+            String returnedCondition) {
+
+        // 1. Validate returned cylinder condition
+
+        if (returnedCondition == null ||
+                (!returnedCondition.equalsIgnoreCase("GOOD")
+                        && !returnedCondition.equalsIgnoreCase("NEEDS MAINTENANCE"))) {
+
+            System.out.println("Invalid cylinder condition.");
+            return false;
+        }
+
+        returnedCondition = returnedCondition.toUpperCase();
 
         String findOldCylinder = """
-            SELECT condition, deposit_paid
-            FROM lpg_cylinders
-            WHERE cylinder_id = ?
-            AND customer_id = ?
-            AND status = 'DELIVERED'
-            """;
+        SELECT deposit_paid
+        FROM lpg_cylinders
+        WHERE cylinder_id = ?
+        AND customer_id = ?
+        AND status = 'DELIVERED'
+        """;
 
         String findNewCylinder = """
-            SELECT cylinder_id, size, price
-            FROM lpg_cylinders
-            WHERE cylinder_id = ?
-            AND status = 'AVAILABLE'
-            AND condition = 'GOOD'
-            """;
+        SELECT cylinder_id, size, price
+        FROM lpg_cylinders
+        WHERE cylinder_id = ?
+        AND status = 'AVAILABLE'
+        AND condition = 'GOOD'
+        """;
 
         String insertTransaction = """
-            INSERT INTO transactions
-            (customer_id, user_id, transaction_type,
-             amount, deposit_amount, exchange_credit)
-            VALUES (?, ?, 'EXCHANGE', ?, 0, 100)
-            """;
+        INSERT INTO transactions
+        (customer_id, user_id, transaction_type,
+         amount, deposit_amount, exchange_credit)
+        VALUES (?, ?, 'EXCHANGE', ?, 0, 100)
+        """;
 
         String insertDetail = """
-            INSERT INTO transaction_details
-            (transaction_id, cylinder_id, detail_type,
-             unit_price, quantity, exchange_source)
-            VALUES (?, ?, ?, ?, 1, 'BUSINESS')
-            """;
+        INSERT INTO transaction_details
+        (transaction_id, cylinder_id, detail_type,
+         unit_price, quantity, exchange_source)
+        VALUES (?, ?, ?, ?, 1, 'BUSINESS')
+        """;
 
         try (Connection conn = DatabaseConnection.getConnection()) {
 
             conn.setAutoCommit(false);
 
             try {
-                // 1. Validate the old cylinder.
 
-                String oldCondition;
+                // 2. Validate the old cylinder
+
                 double oldDepositPaid;
 
                 try (PreparedStatement pstmt =
@@ -387,12 +401,11 @@ public class TransactionDao {
                             return false;
                         }
 
-                        oldCondition = rs.getString("condition");
                         oldDepositPaid = rs.getDouble("deposit_paid");
                     }
                 }
 
-                // 2. Validate the replacement cylinder.
+                // 3. Validate the replacement cylinder
 
                 double replacementPrice;
 
@@ -412,17 +425,17 @@ public class TransactionDao {
                     }
                 }
 
-                // 3. Calculate exchange payment.
+                // 4. Calculate exchange payment
 
                 double exchangeCredit = 100.00;
                 double amount = replacementPrice - exchangeCredit;
 
-                // 4. Create transaction.
+                // 5. Create transaction
 
                 int transactionId;
 
-                try (PreparedStatement pstmt = conn.prepareStatement(
-                        insertTransaction)) {
+                try (PreparedStatement pstmt =
+                             conn.prepareStatement(insertTransaction)) {
 
                     pstmt.setInt(1, customerId);
                     pstmt.setInt(2, userId);
@@ -439,7 +452,7 @@ public class TransactionDao {
                     transactionId = rs.getInt(1);
                 }
 
-                // 5. Record the old cylinder.
+                // 6. Record the old cylinder
 
                 try (PreparedStatement pstmt =
                              conn.prepareStatement(insertDetail)) {
@@ -452,7 +465,7 @@ public class TransactionDao {
                     pstmt.executeUpdate();
                 }
 
-                // 6. Record the replacement cylinder.
+                // 7. Record the replacement cylinder
 
                 try (PreparedStatement pstmt =
                              conn.prepareStatement(insertDetail)) {
@@ -465,45 +478,47 @@ public class TransactionDao {
                     pstmt.executeUpdate();
                 }
 
-                // 7. Return old cylinder to inventory.
+                // 8. Return old cylinder for refilling or maintenance
 
-                String oldStatus = oldCondition.equalsIgnoreCase("GOOD")
-                        ? "AVAILABLE"
+                String oldStatus = returnedCondition.equals("GOOD")
+                        ? "FOR REFILLING"
                         : "MAINTENANCE";
 
                 String updateOldCylinder = """
-                    UPDATE lpg_cylinders
-                    SET customer_id = NULL,
-                        status = ?,
-                        deposit_paid = 0
-                    WHERE cylinder_id = ?
-                    AND customer_id = ?
-                    AND status = 'DELIVERED'
-                    """;
+                UPDATE lpg_cylinders
+                SET customer_id = NULL,
+                    condition = ?,
+                    status = ?,
+                    deposit_paid = 0
+                WHERE cylinder_id = ?
+                AND customer_id = ?
+                AND status = 'DELIVERED'
+                """;
 
                 try (PreparedStatement pstmt =
                              conn.prepareStatement(updateOldCylinder)) {
 
-                    pstmt.setString(1, oldStatus);
-                    pstmt.setInt(2, oldCylinderId);
-                    pstmt.setInt(3, customerId);
+                    pstmt.setString(1, returnedCondition);
+                    pstmt.setString(2, oldStatus);
+                    pstmt.setInt(3, oldCylinderId);
+                    pstmt.setInt(4, customerId);
 
                     if (pstmt.executeUpdate() != 1) {
                         throw new SQLException("Old cylinder update failed.");
                     }
                 }
 
-                // 8. Assign replacement cylinder to customer.
+                // 9. Assign replacement cylinder to customer
 
                 String updateNewCylinder = """
-                    UPDATE lpg_cylinders
-                    SET customer_id = ?,
-                        status = 'DELIVERED',
-                        deposit_paid = ?
-                    WHERE cylinder_id = ?
-                    AND status = 'AVAILABLE'
-                    AND condition = 'GOOD'
-                    """;
+                UPDATE lpg_cylinders
+                SET customer_id = ?,
+                    status = 'DELIVERED',
+                    deposit_paid = ?
+                WHERE cylinder_id = ?
+                AND status = 'AVAILABLE'
+                AND condition = 'GOOD'
+                """;
 
                 try (PreparedStatement pstmt =
                              conn.prepareStatement(updateNewCylinder)) {
@@ -518,13 +533,13 @@ public class TransactionDao {
                     }
                 }
 
-                // 9. Record activity log.
+                // 10. Record activity log
 
                 String logSql = """
-                    INSERT INTO activity_logs
-                    (user_id, action_type, description)
-                    VALUES (?, ?, ?)
-                    """;
+                INSERT INTO activity_logs
+                (user_id, action_type, description)
+                VALUES (?, ?, ?)
+                """;
 
                 try (PreparedStatement pstmt =
                              conn.prepareStatement(logSql)) {
@@ -539,12 +554,16 @@ public class TransactionDao {
                                     + oldCylinderId
                                     + " for cylinder "
                                     + newCylinderId
+                                    + ". Returned condition: "
+                                    + returnedCondition
+                                    + ". Old cylinder status: "
+                                    + oldStatus
                     );
 
                     pstmt.executeUpdate();
                 }
 
-                // 10. Save everything.
+                // 11. Save everything
 
                 conn.commit();
 
@@ -566,6 +585,7 @@ public class TransactionDao {
             return false;
         }
     }
+
 
 
 
@@ -808,61 +828,75 @@ public class TransactionDao {
     }
 
 
+
+
     public boolean processReturn(
             int customerId,
             int userId,
-            int cylinderId) {
+            int cylinderId,
+            String returnedCondition) {
+
+        // Validate returned condition
+        if (returnedCondition == null ||
+                (!returnedCondition.equalsIgnoreCase("GOOD") &&
+                        !returnedCondition.equalsIgnoreCase("NEEDS MAINTENANCE"))) {
+
+            System.out.println("Invalid cylinder condition.");
+            return false;
+        }
+
+        returnedCondition = returnedCondition.toUpperCase();
 
         String findCylinderSql = """
-                SELECT condition, deposit_paid
-                FROM lpg_cylinders
-                WHERE cylinder_id = ?
-                AND customer_id = ?
-                AND status = 'DELIVERED'
-                """;
+            SELECT deposit_paid
+            FROM lpg_cylinders
+            WHERE cylinder_id = ?
+            AND customer_id = ?
+            AND status = 'DELIVERED'
+            """;
 
-        // Create return transaction
         String insertTransactionSql = """
-                INSERT INTO transactions
-                (customer_id, user_id, transaction_type,
-                 amount, deposit_amount, exchange_credit)
-                VALUES (?, ?, 'RETURN', ?, ?, 0)
-                """;
+            INSERT INTO transactions
+            (customer_id, user_id, transaction_type,
+             amount, deposit_amount, exchange_credit)
+            VALUES (?, ?, 'RETURN', ?, ?, 0)
+            """;
 
-// Record returned cylinder
         String insertDetailSql = """
-                INSERT INTO transaction_details
-                (transaction_id, cylinder_id, detail_type,
-                 unit_price, quantity)
-                VALUES (?, ?, 'RETURN', 0, 1)
-                """;
+            INSERT INTO transaction_details
+            (transaction_id, cylinder_id, detail_type,
+             unit_price, quantity)
+            VALUES (?, ?, 'RETURN', 0, 1)
+            """;
 
-// Refund customer's deposit balance
         String updateCustomerSql = """
-                UPDATE customers
-                SET deposit_balance = deposit_balance - ?
-                WHERE customer_id = ?
-                AND deposit_balance >= ?
-                """;
+            UPDATE customers
+            SET deposit_balance = deposit_balance - ?
+            WHERE customer_id = ?
+            AND deposit_balance >= ?
+            """;
 
-// Update returned cylinder
         String updateCylinderSql = """
-                UPDATE lpg_cylinders
-                SET customer_id = NULL,
-                    condition = ?,
-                    status = ?,
-                    deposit_paid = 0
-                WHERE cylinder_id = ?
-                AND customer_id = ?
-                AND status = 'DELIVERED'
-                """;
+            UPDATE lpg_cylinders
+            SET customer_id = NULL,
+                condition = ?,
+                status = ?,
+                deposit_paid = 0
+            WHERE cylinder_id = ?
+            AND customer_id = ?
+            AND status = 'DELIVERED'
+            """;
 
-// Record activity log
         String logSql = """
             INSERT INTO activity_logs
             (user_id, action_type, description)
             VALUES (?, 'CYLINDER_RETURN', ?)
             """;
+
+        // Determine new status
+        String newStatus = returnedCondition.equals("GOOD")
+                ? "FOR REFILLING"
+                : "MAINTENANCE";
 
         try (Connection conn = DatabaseConnection.getConnection()) {
 
@@ -870,7 +904,6 @@ public class TransactionDao {
 
             try {
                 // 1. Find the customer's cylinder
-                String condition;
                 double depositPaid;
 
                 try (PreparedStatement pstmt =
@@ -885,40 +918,16 @@ public class TransactionDao {
                             System.out.println(
                                     "Cylinder not found or not assigned to this customer."
                             );
+
                             conn.rollback();
                             return false;
                         }
 
-                        condition = rs.getString("condition");
                         depositPaid = rs.getDouble("deposit_paid");
                     }
                 }
 
-                System.out.println("Cylinder found!");
-                System.out.println("Previous condition: " + condition);
-
-                Scanner scanner = new Scanner(System.in);
-
-                System.out.println("\n===== CYLINDER CONDITION CHECK =====");
-                System.out.println("[1] GOOD");
-                System.out.println("[2] NEEDS MAINTENANCE");
-                int choice = scanner.nextInt();
-
-                switch (choice) {
-                    case 1 -> condition = "GOOD";
-                    case 2 -> condition = "NEEDS MAINTENANCE";
-                    default -> {
-                        System.out.println("Invalid condition selected.");
-                        conn.rollback();
-                        return false;
-                    }
-                }
-
-                String newStatus = condition.equals("GOOD")
-                        ? "AVAILABLE"
-                        : "MAINTENANCE";
-
-                // 1. Create return transaction
+                // 2. Create return transaction
                 int transactionId;
 
                 try (PreparedStatement pstmt = conn.prepareStatement(
@@ -933,15 +942,18 @@ public class TransactionDao {
                     pstmt.executeUpdate();
 
                     try (ResultSet keys = pstmt.getGeneratedKeys()) {
+
                         if (!keys.next()) {
-                            throw new SQLException("Could not generate transaction ID.");
+                            throw new SQLException(
+                                    "Could not generate transaction ID."
+                            );
                         }
 
                         transactionId = keys.getInt(1);
                     }
                 }
 
-// 2. Record transaction detail
+                // 3. Record transaction detail
                 try (PreparedStatement pstmt =
                              conn.prepareStatement(insertDetailSql)) {
 
@@ -950,7 +962,7 @@ public class TransactionDao {
                     pstmt.executeUpdate();
                 }
 
-// 3. Refund customer's deposit
+                // 4. Refund customer's deposit
                 if (depositPaid > 0) {
 
                     try (PreparedStatement pstmt =
@@ -961,29 +973,34 @@ public class TransactionDao {
                         pstmt.setDouble(3, depositPaid);
 
                         if (pstmt.executeUpdate() != 1) {
-                            throw new SQLException("Customer deposit refund failed.");
+                            throw new SQLException(
+                                    "Customer deposit refund failed."
+                            );
                         }
                     }
                 }
 
-// 4. Return cylinder to inventory
+                // 5. Update returned cylinder
                 try (PreparedStatement pstmt =
                              conn.prepareStatement(updateCylinderSql)) {
 
-                    pstmt.setString(1, condition);
+                    pstmt.setString(1, returnedCondition);
                     pstmt.setString(2, newStatus);
                     pstmt.setInt(3, cylinderId);
                     pstmt.setInt(4, customerId);
 
                     if (pstmt.executeUpdate() != 1) {
-                        throw new SQLException("Cylinder return update failed.");
+                        throw new SQLException(
+                                "Cylinder return update failed."
+                        );
                     }
                 }
 
-// 5. Record activity log
+                // 6. Record activity log
                 String description =
                         "Customer ID " + customerId
                                 + " returned Cylinder ID " + cylinderId
+                                + ". Condition: " + returnedCondition
                                 + ". Deposit refunded: ₱" + depositPaid
                                 + ". New status: " + newStatus;
 
@@ -995,16 +1012,18 @@ public class TransactionDao {
                     pstmt.executeUpdate();
                 }
 
-// 6. Commit everything
+                // 7. Commit everything
                 conn.commit();
 
                 System.out.println("Cylinder successfully returned!");
+                System.out.println("Condition: " + returnedCondition);
                 System.out.println("Deposit refunded: ₱" + depositPaid);
                 System.out.println("New cylinder status: " + newStatus);
 
                 return true;
 
             } catch (SQLException e) {
+
                 conn.rollback();
                 throw e;
 
@@ -1013,9 +1032,11 @@ public class TransactionDao {
             }
 
         } catch (SQLException e) {
+
             System.err.println("Return error: " + e.getMessage());
             return false;
         }
     }
 
 }
+    

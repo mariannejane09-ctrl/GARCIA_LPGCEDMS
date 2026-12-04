@@ -100,4 +100,73 @@ public class CustomerDao {
 
         return null;
     }
+
+
+    public boolean updateCustomerInformation(int customerId, String field, String newValue) {
+
+        String column;
+
+        switch (field.toLowerCase()) {
+
+            case "name":
+                column = "name";
+
+                if (newValue == null ||
+                        !newValue.trim().matches("[\\p{L}]+(?:[ .'-]+[\\p{L}]+)+")) {
+                    System.out.println("Invalid name! Enter a valid full name (first and last name).");
+                    return false;
+                }
+
+                newValue = newValue.trim().replaceAll("\\s+", " ");
+                break;
+
+            case "contact":
+                column = "contact";
+
+                if (newValue == null || !newValue.matches("[0-9]{11}")) {
+                    System.out.println("Invalid contact! It must contain exactly 11 digits.");
+                    return false;
+                }
+                break;
+
+            case "address":
+                column = "address";
+
+                if (newValue == null || newValue.isBlank()) {
+                    System.out.println("Address is required.");
+                    return false;
+                }
+
+                newValue = newValue.trim();
+                break;
+
+            default:
+                System.out.println("Invalid information field.");
+                return false;
+        }
+
+        String sql = "UPDATE customers SET " + column + " = ? WHERE customer_id = ?";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setString(1, newValue);
+            pstmt.setInt(2, customerId);
+
+            int rowsUpdated = pstmt.executeUpdate();
+
+            if (rowsUpdated > 0) {
+                System.out.println("Customer information updated successfully!");
+                return true;
+            } else {
+                System.out.println("Customer not found.");
+                return false;
+            }
+
+        } catch (SQLException e) {
+            System.err.println("Error updating customer information: " + e.getMessage());
+            return false;
+        }
+    }
+
 }

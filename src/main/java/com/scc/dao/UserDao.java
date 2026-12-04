@@ -20,7 +20,7 @@ public class UserDao {
 
     public void defaultAdminGenerator(Connection conn) {
         String checkSql = "SELECT COUNT(*) FROM users WHERE role = 'ADMIN'";
-        String insertSql = "INSERT INTO users(username, name, password, contact, role, status) VALUES('admin', 'admin', 'admin123', '12345678', 'ADMIN', 'APPROVED')";
+        String insertSql = "INSERT INTO users(username, name, password, contact, role, status) VALUES('admin', 'admin', 'admin123', '12345678999', 'ADMIN', 'APPROVED')";
 
         try (Statement stat = conn.createStatement();
              ResultSet rs = stat.executeQuery(checkSql)) {
@@ -33,27 +33,66 @@ public class UserDao {
         }
     }
 
-    public boolean registerUser(String username, String name, String password, String contact, String role) {
 
-        String sql = "INSERT INTO users(username, name, password, contact, role, status) VALUES (?, ?, ?, ?, ?, 'PENDING')";
+    public boolean registerUser(
+            String username,
+            String name,
+            String password,
+            String contact,
+            String role) {
+
+        // Validate all fields
+        if (!isValidName(name)) {
+            System.out.println("Invalid name. Please enter your first and last name.");
+            return false;
+        }
+
+        if (!isValidUsername(username)) {
+            System.out.println("Username cannot be empty or contain spaces.");
+            return false;
+        }
+
+        if (!isValidPassword(password)) {
+            System.out.println("Password must be at least 6 characters and contain no spaces.");
+            return false;
+        }
+
+        if (!isValidContact(contact)) {
+            System.out.println("Contact number must contain exactly 11 digits.");
+            return false;
+        }
+
+        if (!isValidRole(role)) {
+            System.out.println("Invalid user role.");
+            return false;
+        }
+
+        String sql = """
+        INSERT INTO users
+        (username, name, password, contact, role, status)
+        VALUES (?, ?, ?, ?, ?, 'PENDING')
+        """;
 
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement pstmt = conn.prepareStatement(sql)) {
 
-            pstmt.setString(1, username);
-            pstmt.setString(2, name);
+            pstmt.setString(1, username.trim());
+            pstmt.setString(2, name.trim().replaceAll("\\s+", " "));
             pstmt.setString(3, password);
-            pstmt.setString(4, contact);
-            pstmt.setString(5, role.toUpperCase());
+            pstmt.setString(4, contact.trim());
+            pstmt.setString(5, role.toUpperCase(Locale.ROOT));
+
             pstmt.executeUpdate();
+
             System.out.println("\nSuccessful Registration! Waiting for Approval\n");
             return true;
 
         } catch (SQLException e) {
-            System.err.println("Failed: " + e.getMessage());
+            System.err.println("Failed to register user: " + e.getMessage());
             return false;
         }
     }
+
 
     public User login(String username, String password) {
         String sql = "SELECT user_id, username, name, password, contact, role, status FROM users WHERE username = ? AND password = ?";
@@ -167,6 +206,16 @@ public class UserDao {
 
     public boolean updateUserAndStatus(int userId, String newRoles, String newStatus) {
 
+        if (!isValidRole(newRoles)) {
+            System.out.println("Invalid user role.");
+            return false;
+        }
+
+        if (!isValidStatus(newStatus)) {
+            System.out.println("Invalid user status.");
+            return false;
+        }
+
         String sql = "UPDATE users SET role = ?, status = ? WHERE user_id = ?";
 
         try (
@@ -192,12 +241,39 @@ public class UserDao {
     }
 
 
+
     public boolean addUser(
             String username,
             String name,
             String password,
             String contact,
             String role) {
+
+        // Validate all fields
+        if (!isValidName(name)) {
+            System.out.println("Invalid name. Please enter your first and last name.");
+            return false;
+        }
+
+        if (!isValidUsername(username)) {
+            System.out.println("Username cannot be empty or contain spaces.");
+            return false;
+        }
+
+        if (!isValidPassword(password)) {
+            System.out.println("Password must be at least 6 characters and contain no spaces.");
+            return false;
+        }
+
+        if (!isValidContact(contact)) {
+            System.out.println("Contact number must contain exactly 11 digits.");
+            return false;
+        }
+
+        if (!isValidRole(role)) {
+            System.out.println("Invalid user role.");
+            return false;
+        }
 
         String checkSql = """
         SELECT COUNT(*)
@@ -211,17 +287,12 @@ public class UserDao {
         VALUES (?, ?, ?, ?, ?, 'APPROVED')
         """;
 
-        if (username.isBlank() || name.isBlank()
-                || password.isBlank() || contact.isBlank()) {
-            System.out.println("All fields are required.");
-            return false;
-        }
-
         try (Connection conn = DatabaseConnection.getConnection()) {
 
-            // Check if username already exists
+            // Check duplicate username
             try (PreparedStatement check = conn.prepareStatement(checkSql)) {
-                check.setString(1, username);
+
+                check.setString(1, username.trim());
 
                 try (ResultSet rs = check.executeQuery()) {
                     if (rs.next() && rs.getInt(1) > 0) {
@@ -231,13 +302,14 @@ public class UserDao {
                 }
             }
 
-            // Insert new Admin-created account
+            // Insert new account
             try (PreparedStatement pstmt = conn.prepareStatement(insertSql)) {
-                pstmt.setString(1, username);
-                pstmt.setString(2, name);
+
+                pstmt.setString(1, username.trim());
+                pstmt.setString(2, name.trim().replaceAll("\\s+", " "));
                 pstmt.setString(3, password);
-                pstmt.setString(4, contact);
-                pstmt.setString(5, role.toUpperCase());
+                pstmt.setString(4, contact.trim());
+                pstmt.setString(5, role.toUpperCase(Locale.ROOT));
 
                 pstmt.executeUpdate();
 
@@ -250,6 +322,7 @@ public class UserDao {
             return false;
         }
     }
+
 
 
     public boolean deleteUser(int userId) {
@@ -325,6 +398,149 @@ public class UserDao {
         return false;
     }
 
+
+    private boolean isValidName(String name) {
+
+        if (name == null || name.isBlank()) {
+            return false;
+        }
+
+        String cleanedName = name.trim().replaceAll("\\s+", " ");
+
+        // At least two name parts
+        String[] parts = cleanedName.split(" ");
+
+        // Allow letters, spaces, periods, apostrophes, and hyphens
+        return parts.length >= 2
+                && cleanedName.matches("[\\p{L}][\\p{L} .'-]*[\\p{L}]");
+    }
+
+    private boolean isValidUsername(String username) {
+
+        return username != null
+                && !username.isBlank()
+                && !username.matches(".*\\s.*");
+    }
+
+    private boolean isValidPassword(String password) {
+
+        return password != null
+                && password.length() >= 6
+                && !password.matches(".*\\s.*");
+    }
+
+    private boolean isValidContact(String contact) {
+
+        return contact != null
+                && contact.matches("[0-9]{11}");
+    }
+
+    private boolean isValidRole(String role) {
+
+        return role != null &&
+                (
+                        role.equalsIgnoreCase("ADMIN")
+                                || role.equalsIgnoreCase("STAFF")
+                                || role.equalsIgnoreCase("MAINTENANCE")
+                );
+    }
+
+    private boolean isValidStatus(String status) {
+
+        return status != null &&
+                (
+                        status.equalsIgnoreCase("APPROVED")
+                                || status.equalsIgnoreCase("PENDING")
+                );
+    }
+
+
+    public boolean updateUserInformation(int userId, String field, String newValue) {
+
+        String column;
+
+        // Only allow these three fields to be updated
+        switch (field.toLowerCase()) {
+            case "username":
+                column = "username";
+
+                if (!isValidUsername(newValue)) {
+                    System.out.println("Invalid username! It must not be empty or contain spaces.");
+                    return false;
+                }
+
+                // Check if another account already uses this username
+                String checkSql = """
+                SELECT user_id FROM users
+                WHERE username = ? AND user_id != ?
+                """;
+
+                try (Connection conn = DatabaseConnection.getConnection();
+                     PreparedStatement checkStmt = conn.prepareStatement(checkSql)) {
+
+                    checkStmt.setString(1, newValue);
+                    checkStmt.setInt(2, userId);
+
+                    try (ResultSet rs = checkStmt.executeQuery()) {
+                        if (rs.next()) {
+                            System.out.println("Username already exists!");
+                            return false;
+                        }
+                    }
+
+                } catch (SQLException e) {
+                    System.out.println("Error checking username: " + e.getMessage());
+                    return false;
+                }
+                break;
+
+            case "name":
+                column = "name";
+
+                if (!isValidName(newValue)) {
+                    System.out.println("Invalid name! Enter a valid full name (first and last name).");
+                    return false;
+                }
+                newValue = newValue.trim().replaceAll("\\s+", " ");
+                break;
+
+            case "contact":
+                column = "contact";
+
+                if (!isValidContact(newValue)) {
+                    System.out.println("Invalid contact! It must contain exactly 11 digits.");
+                    return false;
+                }
+                break;
+
+            default:
+                System.out.println("Invalid information field.");
+                return false;
+        }
+
+        String sql = "UPDATE users SET " + column + " = ? WHERE user_id = ?";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setString(1, newValue);
+            pstmt.setInt(2, userId);
+
+            int rowsUpdated = pstmt.executeUpdate();
+
+            if (rowsUpdated > 0) {
+                System.out.println("User information updated successfully!");
+                return true;
+            } else {
+                System.out.println("User not found.");
+                return false;
+            }
+
+        } catch (SQLException e) {
+            System.out.println("Error updating user information: " + e.getMessage());
+            return false;
+        }
+    }
 
 
 }

@@ -22,19 +22,23 @@ public class MaintenanceMenu {
 
     public void display (User maintenance){
         boolean loggedIn = true;
-        while(loggedIn){
+        while(loggedIn) {
+
             System.out.println("\n+=================================+");
             System.out.println("|      MAINTENANCE DASHBOARD      |");
             System.out.println("+=================================+");
             System.out.println("[1] View Cylinders for Maintenance");
             System.out.println("[2] Record Inspection");
             System.out.println("[3] Record Repair");
-            System.out.println("[4] Update Maintenance Status");
-            System.out.println("[5] View Maintenance Records");
-            System.out.println("[6] Logout");
+            System.out.println("[4] View Cylinders for Refilling");
+            System.out.println("[5] Record Cylinder Refill");
+            System.out.println("[6] View Maintenance Records");
+            System.out.println("[7] Logout");
             System.out.println("===================================");
             System.out.print("Enter Choice: ");
+
             String choice = scanner.nextLine().trim();
+
             switch (choice) {
 
                 case "1":
@@ -50,19 +54,24 @@ public class MaintenanceMenu {
                     break;
 
                 case "4":
-                    updateMaintenanceStatus(maintenance);
+                    viewCylindersForRefilling();
                     break;
 
                 case "5":
-                    maintenanceDao.viewAllMaintenanceRecords();
+                    recordCylinderRefill(maintenance);
                     break;
 
                 case "6":
+                    maintenanceDao.viewAllMaintenanceRecords();
+                    break;
+
+                case "7":
                     activityLogDao.logAction(
                             maintenance.user_id(),
                             "LOGOUT",
-                            "User " + maintenance.username() +
-                                    " (ID: " + maintenance.user_id() + ") logged out."
+                            "User " + maintenance.username()
+                                    + " (ID: " + maintenance.user_id()
+                                    + ") logged out."
                     );
 
                     loggedIn = false;
@@ -75,11 +84,16 @@ public class MaintenanceMenu {
         }
     }
 
+    // ==========================================
+    // VIEW CYLINDERS FOR MAINTENANCE
+    // ==========================================
+
     private void viewCylindersForMaintenance() {
 
         System.out.println("\n===== CYLINDERS FOR MAINTENANCE =====");
 
-        List<Cylinder> cylinders = cylinderDao.getCylindersForMaintenance();
+        List<Cylinder> cylinders =
+                cylinderDao.getCylindersForMaintenance();
 
         if (cylinders.isEmpty()) {
             System.out.println("No cylinders currently require maintenance.");
@@ -92,6 +106,7 @@ public class MaintenanceMenu {
         System.out.println("---------------------------------------------------------------");
 
         for (Cylinder cylinder : cylinders) {
+
             System.out.printf("%-12d | %-8s | %-20s | %-15s%n",
                     cylinder.cylinder_id(),
                     cylinder.size(),
@@ -100,12 +115,16 @@ public class MaintenanceMenu {
         }
     }
 
+    // ==========================================
+    // RECORD CYLINDER INSPECTION
+    // ==========================================
 
     private void recordInspection(User maintenance) {
 
         System.out.println("\n===== RECORD CYLINDER INSPECTION =====");
 
-        List<Cylinder> cylinders = cylinderDao.getCylindersForMaintenance();
+        List<Cylinder> cylinders =
+                cylinderDao.getCylindersForMaintenance();
 
         if (cylinders.isEmpty()) {
             System.out.println("No cylinders require inspection.");
@@ -113,6 +132,7 @@ public class MaintenanceMenu {
         }
 
         for (Cylinder cylinder : cylinders) {
+
             System.out.printf("ID: %d | Size: %s | Condition: %s | Status: %s%n",
                     cylinder.cylinder_id(),
                     cylinder.size(),
@@ -121,6 +141,7 @@ public class MaintenanceMenu {
         }
 
         System.out.print("\nEnter Cylinder ID: ");
+
         int cylinderId;
 
         try {
@@ -147,6 +168,7 @@ public class MaintenanceMenu {
         System.out.println("[5] GENERAL SAFETY INSPECTION");
 
         System.out.print("Enter inspection type: ");
+
         String typeChoice = scanner.nextLine().trim();
 
         String inspectionType;
@@ -157,6 +179,7 @@ public class MaintenanceMenu {
             case "3" -> inspectionType = "SEAL INSPECTION";
             case "4" -> inspectionType = "CYLINDER BODY INSPECTION";
             case "5" -> inspectionType = "GENERAL SAFETY INSPECTION";
+
             default -> {
                 System.out.println("Invalid inspection type.");
                 return;
@@ -169,6 +192,7 @@ public class MaintenanceMenu {
         System.out.println("[2] NO ISSUE FOUND");
 
         System.out.print("Enter findings: ");
+
         String resultChoice = scanner.nextLine().trim();
 
         String findings;
@@ -176,40 +200,52 @@ public class MaintenanceMenu {
         switch (resultChoice) {
             case "1" -> findings = "REPAIR REQUIRED";
             case "2" -> findings = "NO ISSUE FOUND";
+
             default -> {
                 System.out.println("Invalid inspection findings.");
                 return;
             }
         }
 
+        // Save inspection record
         boolean success = maintenanceDao.recordMaintenance(
                 cylinderId,
                 maintenance.user_id(),
                 inspectionType,
                 findings
         );
+
         if (success) {
 
             String newCondition;
+            String newStatus;
 
             if (findings.equals("REPAIR REQUIRED")) {
+
                 newCondition = "NEEDS REPAIR";
+                newStatus = "MAINTENANCE";
+
             } else {
+
                 newCondition = "GOOD";
+                newStatus = "FOR REFILLING";
             }
 
-            cylinderDao.updateCylinderMaintenanceStatus(
+            // Update cylinder condition and status
+            boolean updated = cylinderDao.updateCylinderMaintenanceStatus(
                     cylinderId,
                     newCondition,
-                    "MAINTENANCE"
+                    newStatus
             );
 
-            System.out.println("Inspection recorded successfully!");
-        }
+            if (!updated) {
+                System.out.println(
+                        "Inspection recorded, but cylinder status update failed."
+                );
+                return;
+            }
 
-        if (success) {
-
-
+            // Record activity log
             activityLogDao.logAction(
                     maintenance.user_id(),
                     "CYLINDER_INSPECTION",
@@ -217,20 +253,27 @@ public class MaintenanceMenu {
                             + " performed " + inspectionType
                             + " on Cylinder ID " + cylinderId
                             + ". Result: " + findings
+                            + ". New status: " + newStatus
             );
 
-            System.out.println("Inspection recorded successfully!");
+            System.out.println("\nInspection recorded successfully!");
+            System.out.println("New condition: " + newCondition);
+            System.out.println("New status: " + newStatus);
+
         } else {
+
             System.out.println("Failed to record inspection.");
         }
     }
 
+    // ==========================================
+    // RECORD CYLINDER REPAIR
+    // ==========================================
 
     private void recordRepair(User maintenance) {
 
         System.out.println("\n===== RECORD CYLINDER REPAIR =====");
 
-        // Get cylinders that have inspection findings requiring repair
         List<MaintenanceDao.RepairCylinder> cylinders =
                 maintenanceDao.getCylindersForRepair();
 
@@ -239,25 +282,30 @@ public class MaintenanceMenu {
             return;
         }
 
-        // Display cylinder and inspection details
+        // Display cylinders awaiting repair
+        System.out.println("+------+--------+-----------------+-------------+----------------------+----------------------+");
+
+        System.out.printf("| %-4s | %-6s | %-15s | %-11s | %-20s | %-20s |%n",
+                "ID", "SIZE", "CONDITION", "STATUS", "INSPECTION", "FINDINGS");
+
+        System.out.println("+------+--------+-----------------+-------------+----------------------+----------------------+");
+
         for (MaintenanceDao.RepairCylinder cylinder : cylinders) {
 
-            System.out.printf(
-                    "\nID: %d | Size: %s%n",
+            System.out.printf("| %-4d | %-6s | %-15s | %-11s | %-20.20s | %-20.20s |%n",
                     cylinder.cylinderId(),
-                    cylinder.size()
-            );
-
-            System.out.println("Condition: " + cylinder.condition());
-            System.out.println("Status: " + cylinder.status());
-            System.out.println("Inspection: " + cylinder.inspectionType());
-            System.out.println("Findings: " + cylinder.findings());
-
-            System.out.println("----------------------------------");
+                    cylinder.size(),
+                    cylinder.condition(),
+                    cylinder.status(),
+                    cylinder.inspectionType(),
+                    cylinder.findings());
         }
+
+        System.out.println("+------+--------+-----------------+-------------+----------------------+----------------------+");
 
         // Select cylinder
         System.out.print("\nEnter Cylinder ID to repair: ");
+
         int cylinderId;
 
         try {
@@ -271,12 +319,15 @@ public class MaintenanceMenu {
                 .anyMatch(c -> c.cylinderId() == cylinderId);
 
         if (!found) {
-            System.out.println("Invalid Cylinder ID or cylinder is not awaiting repair.");
+            System.out.println(
+                    "Invalid Cylinder ID or cylinder is not awaiting repair."
+            );
             return;
         }
 
         // Confirm repair
         System.out.print("Confirm that the repair is completed? (Y/N): ");
+
         String choice = scanner.nextLine().trim();
 
         if (!choice.equalsIgnoreCase("Y")) {
@@ -294,15 +345,17 @@ public class MaintenanceMenu {
 
         if (success) {
 
-            // Update condition but keep status as MAINTENANCE
+            // After repair, cylinder must still be refilled
             boolean updated = cylinderDao.updateCylinderMaintenanceStatus(
                     cylinderId,
                     "GOOD",
-                    "MAINTENANCE"
+                    "FOR REFILLING"
             );
 
             if (!updated) {
-                System.out.println("Repair record saved, but cylinder update failed.");
+                System.out.println(
+                        "Repair record saved, but cylinder update failed."
+                );
                 return;
             }
 
@@ -317,42 +370,83 @@ public class MaintenanceMenu {
 
             System.out.println("\nRepair recorded successfully!");
             System.out.println("New condition: GOOD");
-            System.out.println("Cylinder is now awaiting release.");
+            System.out.println("New status: FOR REFILLING");
+            System.out.println("Cylinder is now waiting for refilling.");
 
         } else {
+
             System.out.println("Failed to save repair record.");
         }
     }
 
+    // ==========================================
+    // VIEW CYLINDERS FOR REFILLING
+    // ==========================================
 
-    private void updateMaintenanceStatus(User maintenance) {
+    private void viewCylindersForRefilling() {
 
-        System.out.println("\n===== RELEASE CYLINDER TO INVENTORY =====");
+        System.out.println("\n===== CYLINDERS FOR REFILLING =====");
 
-        List<Cylinder> cylinders = cylinderDao.getCylindersForRelease();
+        List<Cylinder> cylinders =
+                cylinderDao.getCylindersForRefilling();
 
         if (cylinders.isEmpty()) {
-            System.out.println("No cylinders are ready for release.");
+            System.out.println("No cylinders are currently waiting for refilling.");
             return;
         }
 
-        // Display cylinders in a table
-        System.out.println("------------------------------------------------------");
-        System.out.printf("%-10s | %-8s | %-20s | %-15s%n",
-                "ID", "Size", "Condition", "Status");
-        System.out.println("------------------------------------------------------");
+        System.out.printf("%-12s | %-8s | %-15s | %-15s%n",
+                "CYLINDER ID", "SIZE", "CONDITION", "STATUS");
+
+        System.out.println("----------------------------------------------------------");
 
         for (Cylinder cylinder : cylinders) {
-            System.out.printf("%-10d | %-8s | %-20s | %-15s%n",
+
+            System.out.printf("%-12d | %-8s | %-15s | %-15s%n",
                     cylinder.cylinder_id(),
                     cylinder.size(),
                     cylinder.condition(),
                     cylinder.status());
         }
 
-        System.out.println("------------------------------------------------------");
+        System.out.println("----------------------------------------------------------");
+    }
 
-        System.out.print("\nEnter Cylinder ID to release (0 to cancel): ");
+    // ==========================================
+    // RECORD CYLINDER REFILL
+    // ==========================================
+
+    private void recordCylinderRefill(User maintenance) {
+
+        System.out.println("\n===== RECORD CYLINDER REFILL =====");
+
+        List<Cylinder> cylinders =
+                cylinderDao.getCylindersForRefilling();
+
+        if (cylinders.isEmpty()) {
+            System.out.println("No cylinders are waiting for refilling.");
+            return;
+        }
+
+        // Display cylinders waiting for refilling
+        System.out.printf("%-12s | %-8s | %-15s | %-15s%n",
+                "CYLINDER ID", "SIZE", "CONDITION", "STATUS");
+
+        System.out.println("----------------------------------------------------------");
+
+        for (Cylinder cylinder : cylinders) {
+
+            System.out.printf("%-12d | %-8s | %-15s | %-15s%n",
+                    cylinder.cylinder_id(),
+                    cylinder.size(),
+                    cylinder.condition(),
+                    cylinder.status());
+        }
+
+        System.out.println("----------------------------------------------------------");
+
+        // Select cylinder
+        System.out.print("\nEnter Cylinder ID to refill: ");
 
         int cylinderId;
 
@@ -363,45 +457,44 @@ public class MaintenanceMenu {
             return;
         }
 
-        if (cylinderId == 0) {
-            System.out.println("Release cancelled.");
-            return;
-        }
-
         boolean found = cylinders.stream()
                 .anyMatch(c -> c.cylinder_id() == cylinderId);
 
         if (!found) {
-            System.out.println("Invalid Cylinder ID.");
+            System.out.println(
+                    "Invalid Cylinder ID or cylinder is not waiting for refilling."
+            );
             return;
         }
 
-        System.out.print("Are you sure you want to release this cylinder? (Y/N): ");
-        String confirm = scanner.nextLine().trim();
+        // Confirm refill
+        System.out.print("Confirm that the cylinder has been refilled? (Y/N): ");
 
-        if (!confirm.equalsIgnoreCase("Y")) {
-            System.out.println("Release cancelled.");
+        String choice = scanner.nextLine().trim();
+
+        if (!choice.equalsIgnoreCase("Y")) {
+            System.out.println("Refilling cancelled.");
             return;
         }
 
-        boolean success = cylinderDao.releaseCylinder(cylinderId);
+        // Save refill record and update cylinder
+        boolean success = maintenanceDao.recordCylinderRefill(
+                cylinderId,
+                maintenance.user_id()
+        );
 
         if (success) {
 
-            activityLogDao.logAction(
-                    maintenance.user_id(),
-                    "CYLINDER_RELEASED",
-                    "Maintenance Staff " + maintenance.user_id()
-                            + " released Cylinder ID " + cylinderId
-                            + " to AVAILABLE inventory."
-            );
-
-            System.out.println("\nCylinder released successfully!");
+            System.out.println("\nCylinder refilled successfully!");
             System.out.println("Condition: GOOD");
             System.out.println("Status: AVAILABLE");
 
         } else {
-            System.out.println("Failed to release cylinder.");
+
+            System.out.println("Failed to record cylinder refill.");
+            System.out.println(
+                    "Please check whether the cylinder is still waiting for refilling."
+            );
         }
     }
 

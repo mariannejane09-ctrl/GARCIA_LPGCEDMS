@@ -112,6 +112,21 @@ public class DatabaseInitializer {
                 """;
 
 
+        String createRefillRecordsTable = """
+                CREATE TABLE IF NOT EXISTS refill_records (
+                    refill_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    cylinder_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    refill_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    status TEXT NOT NULL,
+                    FOREIGN KEY (cylinder_id)
+                        REFERENCES lpg_cylinders(cylinder_id),
+                    FOREIGN KEY (user_id)
+                        REFERENCES users(user_id)
+                )
+                """;
+
+
 
         try (Connection conn = DatabaseConnection.getConnection();
              Statement stmt = conn.createStatement()) {
@@ -140,6 +155,7 @@ public class DatabaseInitializer {
             stmt.execute(createTransactionsTable);
             stmt.execute(createTransactionDetailsTable);
             stmt.execute(createMaintenanceRecordsTable);
+            stmt.execute(createRefillRecordsTable);
 
             System.out.println("Database tables verified.");
 

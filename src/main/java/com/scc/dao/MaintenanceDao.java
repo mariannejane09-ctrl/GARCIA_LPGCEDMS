@@ -169,4 +169,100 @@ public class MaintenanceDao {
         return cylinders;
     }
 
+
+    public boolean recordCylinderRefill(int cylinderId, int userId) {
+
+        String updateCylinderSql = """
+            UPDATE lpg_cylinders
+            SET condition = 'GOOD',
+                status = 'AVAILABLE'
+            WHERE cylinder_id = ?
+              AND condition = 'GOOD'
+              AND status = 'FOR REFILLING'
+            """;
+
+        String insertRefillSql = """
+            INSERT INTO refill_records
+            (cylinder_id, user_id, status)
+            VALUES (?, ?, 'SUCCESS')
+            """;
+
+        String logSql = """
+            INSERT INTO activity_logs
+            (user_id, action_type, description)
+            VALUES (?, 'CYLINDER_REFILL', ?)
+            """;
+
+        try (Connection conn = DatabaseConnection.getConnection()) {
+
+            conn.setAutoCommit(false);
+
+            try {
+
+                // 1. Update cylinder status
+                try (PreparedStatement pstmt =
+                             conn.prepareStatement(updateCylinderSql)) {
+
+                    pstmt.setInt(1, cylinderId);
+
+                    if (pstmt.executeUpdate() != 1) {
+                        System.out.println(
+                                "Cylinder not found or not eligible for refilling."
+                        );
+
+                        conn.rollback();
+                        return false;
+                    }
+                }
+
+                // 2. Save refill record
+                try (PreparedStatement pstmt =
+                             conn.prepareStatement(insertRefillSql)) {
+
+                    pstmt.setInt(1, cylinderId);
+                    pstmt.setInt(2, userId);
+
+                    pstmt.executeUpdate();
+                }
+
+                // 3. Record activity log
+                String description =
+                        "Maintenance staff refilled Cylinder ID "
+                                + cylinderId
+                                + ". New status: AVAILABLE.";
+
+                try (PreparedStatement pstmt =
+                             conn.prepareStatement(logSql)) {
+
+                    pstmt.setInt(1, userId);
+                    pstmt.setString(2, description);
+
+                    pstmt.executeUpdate();
+                }
+
+                // 4. Commit all changes
+                conn.commit();
+
+                System.out.println("Cylinder refilled successfully!");
+                System.out.println("New condition: GOOD");
+                System.out.println("New status: AVAILABLE");
+
+                return true;
+
+            } catch (SQLException e) {
+
+                conn.rollback();
+                throw e;
+
+            } finally {
+                conn.setAutoCommit(true);
+            }
+
+        } catch (SQLException e) {
+
+            System.out.println("Refill error: " + e.getMessage());
+            return false;
+        }
+    }
+
 }

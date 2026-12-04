@@ -36,11 +36,12 @@ public class StaffMenu {
             System.out.println("+=========================+");
             System.out.println("[1] Register Customer");
             System.out.println("[2] View Customers");
-            System.out.println("[3] Process LPG Sale");
-            System.out.println("[4] Exchange Cylinder");
-            System.out.println("[5] Return Cylinder");
-            System.out.println("[6] View Transactions");
-            System.out.println("[7] Logout");
+            System.out.println("[3] Update Customer Information");
+            System.out.println("[4] Process LPG Sale");
+            System.out.println("[5] Exchange Cylinder");
+            System.out.println("[6] Return Cylinder");
+            System.out.println("[7] View Transactions");
+            System.out.println("[8] Logout");
             System.out.println("===========================");
             System.out.print("Enter Choice: ");
             String choice = scanner.nextLine().trim();
@@ -56,22 +57,26 @@ public class StaffMenu {
                     break;
 
                 case "3":
-                    processLpgSale(staff);
+                    updateCustomerInformation(staff);
                     break;
 
                 case "4":
-                    exchangeCylinder(staff);
+                    processLpgSale(staff);
                     break;
 
                 case "5":
-                    returnCylinder(staff);
+                    exchangeCylinder(staff);
                     break;
 
                 case "6":
-                    viewTransactions();
+                    returnCylinder(staff);
                     break;
 
                 case "7":
+                    viewTransactions();
+                    break;
+
+                case "8":
                     activityLogDao.logAction(
                             staff.user_id(),
                             "LOGOUT",
@@ -87,28 +92,90 @@ public class StaffMenu {
         }
     }
 
+
     private void registerCustomer(User staff) {
 
-        System.out.println("\n===== REGISTER CUSTOMER =====");
+        String name;
+        String contact;
+        String address;
 
-        System.out.print("Enter Customer Name: ");
-        String name = scanner.nextLine();
+        while (true) {
 
-        System.out.print("Enter Contact Number: ");
-        String contact = scanner.nextLine();
+            System.out.println("\n========== REGISTER CUSTOMER ==========");
 
-        System.out.print("Enter Address: ");
-        String address = scanner.nextLine();
+            System.out.print("Enter Customer Name: ");
+            name = scanner.nextLine().trim();
 
+            System.out.print("Enter Contact Number: ");
+            contact = scanner.nextLine().trim();
+
+            System.out.print("Enter Address: ");
+            address = scanner.nextLine().trim();
+
+            // Validate all fields
+            StringBuilder errors = new StringBuilder();
+
+            if (name.isBlank()) {
+                errors.append("[!] Customer name is required.\n");
+            } else if (!name.matches("[\\p{L}]+(?:[ .'-]+[\\p{L}]+)+")) {
+                errors.append("[!] Enter a valid full name (first and last name).\n");
+            }
+
+            if (!contact.matches("[0-9]{11}")) {
+                errors.append("[!] Contact number must contain exactly 11 digits.\n");
+            }
+
+            if (address.isBlank()) {
+                errors.append("[!] Address is required.\n");
+            }
+
+            // Display all errors together
+            if (errors.length() > 0) {
+
+                System.out.println("\n========== REGISTRATION ERRORS ==========");
+                System.out.print(errors);
+                System.out.println("Please enter the customer information again.\n");
+
+                continue;
+            }
+
+            break;
+        }
+
+        // Display customer details
+        System.out.println("\n========== CUSTOMER DETAILS ==========");
+        System.out.println("Name: " + name);
+        System.out.println("Contact: " + contact);
+        System.out.println("Address: " + address);
+
+        // Confirmation
+        while (true) {
+
+            System.out.print("\nConfirm customer registration? (Y/N): ");
+            String confirm = scanner.nextLine().trim();
+
+            if (confirm.equalsIgnoreCase("Y")) {
+                break;
+            } else if (confirm.equalsIgnoreCase("N")) {
+                System.out.println("Customer registration cancelled.");
+                return;
+            } else {
+                System.out.println("Invalid input! Please enter Y or N.");
+            }
+        }
+
+        // Save customer
         boolean success = customerDao.registerCustomer(name, contact, address);
 
         if (success) {
+
             System.out.println("\nCustomer successfully registered!");
 
             activityLogDao.logAction(
                     staff.user_id(),
                     "CUSTOMER_REGISTRATION",
-                    "Staff " + staff.user_id() + " registered customer " + name + "."
+                    "Staff " + staff.user_id()
+                            + " registered customer " + name + "."
             );
 
         } else {
@@ -116,9 +183,11 @@ public class StaffMenu {
         }
     }
 
+
     private void viewCustomers() {
 
-        System.out.println("\n===== REGISTERED CUSTOMERS =====");
+
+        System.out.println("\n==================== REGISTERED CUSTOMERS ====================");
 
         List<Customer> customers = customerDao.getAllCustomers();
 
@@ -127,19 +196,25 @@ public class StaffMenu {
             return;
         }
 
-        System.out.printf("%-5s | %-20s | %-15s | %-25s | %-15s%n",
+        System.out.println("+------+----------------------+---------------+---------------------------+-----------------+");
+
+        System.out.printf("| %-4s | %-20s | %-13s | %-25s | %-15s |%n",
                 "ID", "NAME", "CONTACT", "ADDRESS", "DEPOSIT");
 
-        System.out.println("-----------------------------------------------------------------------------------------");
+        System.out.println("+------+----------------------+---------------+---------------------------+-----------------+");
 
         for (Customer customer : customers) {
-            System.out.printf("%-5d | %-20s | %-15s | %-25s | ₱%-14.2f%n",
+
+            System.out.printf("| %-4d | %-20.20s | %-13s | %-25.25s | ₱%-14.2f |%n",
                     customer.customer_id(),
                     customer.name(),
                     customer.contact(),
                     customer.address(),
                     customer.deposit_balance());
         }
+
+        System.out.println("+------+----------------------+---------------+---------------------------+-----------------+");
+
     }
 
 
@@ -153,16 +228,26 @@ public class StaffMenu {
             return;
         }
 
+
         System.out.println("\n========== SELECT CUSTOMER ==========");
 
+        System.out.println("+------+----------------------+---------------+");
+
+        System.out.printf("| %-4s | %-20s | %-13s |%n",
+                "ID", "NAME", "CONTACT");
+
+        System.out.println("+------+----------------------+---------------+");
+
         for (Customer customer : customers) {
-            System.out.printf(
-                    "ID: %d | Name: %s | Contact: %s%n",
+
+            System.out.printf("| %-4d | %-20.20s | %-13s |%n",
                     customer.customer_id(),
                     customer.name(),
-                    customer.contact()
-            );
+                    customer.contact());
         }
+
+        System.out.println("+------+----------------------+---------------+");
+
 
         System.out.print("\nEnter Customer ID: ");
         String input = scanner.nextLine().trim();
@@ -279,6 +364,7 @@ public class StaffMenu {
     }
 
 
+
     private void viewTransactions() {
 
         List<Transaction> transactions =
@@ -292,10 +378,9 @@ public class StaffMenu {
         System.out.println("\n================ TRANSACTION HISTORY ================");
 
         System.out.printf(
-                "%-5s %-16s %-12s %-12s %-14s %-12s %-10s%n",
+                "%-5s %-16s %-12s %-14s %-12s %-10s%n",
                 "ID",
                 "CUSTOMER",
-                "STAFF",
                 "TYPE",
                 "EXCHANGE",
                 "AMOUNT",
@@ -303,16 +388,15 @@ public class StaffMenu {
         );
 
         System.out.println(
-                "------------------------------------------------------------------------------------------"
+                "-------------------------------------------------------------------------------"
         );
 
         for (Transaction transaction : transactions) {
 
             System.out.printf(
-                    "%-5d %-16s %-12s %-12s %-14s ₱%-11.2f ₱%-9.2f%n",
+                    "%-5d %-16.16s %-12s %-14s ₱%-11.2f ₱%-9.2f%n",
                     transaction.transaction_id(),
                     transaction.customer_name(),
-                    transaction.staff_name(),
                     transaction.transaction_type(),
                     transaction.exchangeType(),
                     transaction.amount(),
@@ -321,9 +405,10 @@ public class StaffMenu {
         }
 
         System.out.println(
-                "------------------------------------------------------------------------------------------"
+                "-------------------------------------------------------------------------------"
         );
     }
+
 
 
 
@@ -417,6 +502,34 @@ public class StaffMenu {
 
         if (oldCylinder == null) {
             System.out.println("Cylinder does not belong to this customer.");
+            return;
+        }
+
+        // STEP 5: Check returned cylinder condition
+
+        System.out.println("\n========== CYLINDER CONDITION ==========");
+        System.out.println("1. GOOD");
+        System.out.println("2. NEEDS MAINTENANCE");
+
+        System.out.print("Select returned cylinder condition: ");
+
+        if (!scanner.hasNextInt()) {
+            System.out.println("Invalid selection.");
+            scanner.nextLine();
+            return;
+        }
+
+        int conditionChoice = scanner.nextInt();
+        scanner.nextLine();
+
+        String returnedCondition;
+
+        if (conditionChoice == 1) {
+            returnedCondition = "GOOD";
+        } else if (conditionChoice == 2) {
+            returnedCondition = "NEEDS MAINTENANCE";
+        } else {
+            System.out.println("Invalid condition selection.");
             return;
         }
 
@@ -539,7 +652,8 @@ public class StaffMenu {
                 customerId,
                 staff.user_id(),
                 oldCylinderId,
-                newCylinder.cylinder_id()
+                newCylinder.cylinder_id(),
+                returnedCondition
         );
 
         if (success) {
@@ -796,11 +910,12 @@ public class StaffMenu {
         }
     }
 
+
     private void returnCylinder(User staff) {
 
         System.out.println("\n===== RETURN LPG CYLINDER =====");
 
-        // Display registered customers
+        // STEP 1: Display customers with assigned cylinders
         List<Customer> customers = new ArrayList<>();
 
         for (Customer customer : customerDao.getAllCustomers()) {
@@ -826,38 +941,61 @@ public class StaffMenu {
                     customer.contact());
         }
 
+        // STEP 2: Select customer
         System.out.print("\nEnter Customer ID: ");
+
+        if (!scanner.hasNextInt()) {
+            System.out.println("Invalid customer ID.");
+            scanner.nextLine();
+            return;
+        }
+
         int customerId = scanner.nextInt();
         scanner.nextLine();
 
-        List<Cylinder> cylinders = cylinderDao.getCustomerCylinders(customerId);
+        Customer selectedCustomer = customerDao.getCustomerById(customerId);
+
+        if (selectedCustomer == null) {
+            System.out.println("Customer not found.");
+            return;
+        }
+
+        List<Cylinder> cylinders =
+                cylinderDao.getCustomerCylinders(customerId);
 
         if (cylinders.isEmpty()) {
             System.out.println("This customer has no assigned cylinders to return.");
             return;
         }
 
+        // STEP 3: Display customer's cylinders
         System.out.println("\n===== CUSTOMER'S CYLINDERS =====");
 
-        System.out.printf("%-10s | %-10s | %-15s | %-12s%n",
+        System.out.printf("%-12s | %-10s | %-15s | %-12s%n",
                 "CYLINDER ID", "SIZE", "CONDITION", "DEPOSIT");
 
         System.out.println("------------------------------------------------------");
 
         for (Cylinder cylinder : cylinders) {
-            System.out.printf("%-10d | %-10s | %-15s | ₱%-11.2f%n",
+            System.out.printf("%-12d | %-10s | %-15s | ₱%-11.2f%n",
                     cylinder.cylinder_id(),
                     cylinder.size(),
                     cylinder.condition(),
                     cylinder.deposit_paid());
         }
 
+        // STEP 4: Select cylinder
         System.out.print("\nEnter Cylinder ID to return: ");
+
+        if (!scanner.hasNextInt()) {
+            System.out.println("Invalid cylinder ID.");
+            scanner.nextLine();
+            return;
+        }
+
         int cylinderId = scanner.nextInt();
+        scanner.nextLine();
 
-        scanner.nextLine(); // Consume leftover newline
-
-// Check if the selected cylinder belongs to this customer
         boolean found = false;
 
         for (Cylinder cylinder : cylinders) {
@@ -872,7 +1010,41 @@ public class StaffMenu {
             return;
         }
 
+        // STEP 5: Check returned cylinder condition
+        System.out.println("\n========== CYLINDER CONDITION ==========");
+        System.out.println("1. GOOD");
+        System.out.println("2. NEEDS MAINTENANCE");
+
+        System.out.print("Select returned cylinder condition: ");
+
+        if (!scanner.hasNextInt()) {
+            System.out.println("Invalid selection.");
+            scanner.nextLine();
+            return;
+        }
+
+        int conditionChoice = scanner.nextInt();
+        scanner.nextLine();
+
+        String returnedCondition;
+
+        if (conditionChoice == 1) {
+            returnedCondition = "GOOD";
+        } else if (conditionChoice == 2) {
+            returnedCondition = "NEEDS MAINTENANCE";
+        } else {
+            System.out.println("Invalid condition selection.");
+            return;
+        }
+
+        // STEP 6: Confirm return
+        System.out.println("\n========== RETURN SUMMARY ==========");
+        System.out.println("Customer: " + selectedCustomer.name());
+        System.out.println("Cylinder ID: " + cylinderId);
+        System.out.println("Returned Condition: " + returnedCondition);
+
         System.out.print("\nAre you sure you want to return this cylinder? (Y/N): ");
+
         String confirm = scanner.nextLine().trim();
 
         if (!confirm.equalsIgnoreCase("Y")) {
@@ -880,17 +1052,184 @@ public class StaffMenu {
             return;
         }
 
+        // STEP 7: Save return transaction
         boolean success = transactionDao.processReturn(
                 customerId,
                 staff.user_id(),
-                cylinderId
+                cylinderId,
+                returnedCondition
         );
+
 
         if (success) {
             System.out.println("\nCylinder returned successfully!");
+
+            if (returnedCondition.equals("GOOD")) {
+                System.out.println("Cylinder status: FOR REFILLING");
+            } else {
+                System.out.println("Cylinder status: MAINTENANCE");
+            }
+
         } else {
             System.out.println("\nFailed to process cylinder return.");
         }
     }
+
+
+    private void updateCustomerInformation(User staff) {
+
+        System.out.println("\n========== UPDATE CUSTOMER INFORMATION ==========");
+
+        List<Customer> customers = customerDao.getAllCustomers();
+
+        if (customers.isEmpty()) {
+            System.out.println("No registered customers found.");
+            return;
+        }
+
+        // Display customers
+        System.out.println("\n==================== ALL REGISTERED CUSTOMERS ====================");
+
+        System.out.println("+------+----------------------+---------------+--------------------------------+");
+
+        System.out.printf("| %-4s | %-20s | %-13s | %-30s |%n",
+                "ID", "Name", "Contact", "Address");
+
+        System.out.println("+------+----------------------+---------------+--------------------------------+");
+
+        for (Customer customer : customers) {
+
+            System.out.printf("| %-4d | %-20.20s | %-13s | %-30.30s |%n",
+                    customer.customer_id(),
+                    customer.name(),
+                    customer.contact(),
+                    customer.address());
+        }
+
+        System.out.println("+------+----------------------+---------------+--------------------------------+");
+
+        // Select customer
+        int customerId;
+
+        while (true) {
+
+            System.out.print("\nEnter Customer ID (0 to cancel): ");
+            String input = scanner.nextLine().trim();
+
+            try {
+                customerId = Integer.parseInt(input);
+
+                if (customerId == 0) {
+                    System.out.println("Operation cancelled.");
+                    return;
+                }
+
+                if (customerId < 0) {
+                    System.out.println("Customer ID must be a positive number.");
+                    continue;
+                }
+
+                break;
+
+            } catch (NumberFormatException e) {
+                System.out.println("Invalid input! Please enter a valid number.");
+            }
+        }
+
+        // Find selected customer
+        Customer selectedCustomer = null;
+
+        for (Customer customer : customers) {
+            if (customer.customer_id() == customerId) {
+                selectedCustomer = customer;
+                break;
+            }
+        }
+
+        if (selectedCustomer == null) {
+            System.out.println("Customer ID not found.");
+            return;
+        }
+
+        // Display selected customer
+        System.out.println("\n========== SELECTED CUSTOMER ==========");
+        System.out.println("Customer ID: " + selectedCustomer.customer_id());
+        System.out.println("Name: " + selectedCustomer.name());
+        System.out.println("Contact: " + selectedCustomer.contact());
+        System.out.println("Address: " + selectedCustomer.address());
+
+        // Select information to update
+        System.out.println("\n========== SELECT INFORMATION ==========");
+        System.out.println("[1] Update Customer Name");
+        System.out.println("[2] Update Contact Number");
+        System.out.println("[3] Update Address");
+        System.out.println("[4] Back");
+
+        System.out.print("Enter choice: ");
+        String choice = scanner.nextLine().trim();
+
+        String field;
+        String newValue;
+
+        switch (choice) {
+
+            case "1":
+                field = "name";
+                System.out.print("Enter New Customer Name: ");
+                newValue = scanner.nextLine().trim();
+                break;
+
+            case "2":
+                field = "contact";
+                System.out.print("Enter New Contact Number: ");
+                newValue = scanner.nextLine().trim();
+                break;
+
+            case "3":
+                field = "address";
+                System.out.print("Enter New Address: ");
+                newValue = scanner.nextLine().trim();
+                break;
+
+            case "4":
+                return;
+
+            default:
+                System.out.println("Invalid choice!");
+                return;
+        }
+
+        // Confirm update
+        while (true) {
+
+            System.out.print("\nConfirm changes? (Y/N): ");
+            String confirm = scanner.nextLine().trim();
+
+            if (confirm.equalsIgnoreCase("N")) {
+                System.out.println("Update cancelled.");
+                return;
+            }
+
+            if (confirm.equalsIgnoreCase("Y")) {
+                break;
+            }
+
+            System.out.println("Invalid input! Please enter Y or N.");
+        }
+
+        // Update customer information
+        if (customerDao.updateCustomerInformation(
+                customerId, field, newValue)) {
+
+            activityLogDao.logAction(
+                    staff.user_id(),
+                    "CUSTOMER_UPDATE",
+                    "Staff " + staff.user_id()
+                            + " updated " + field
+                            + " of customer ID " + customerId + "."
+            );
+        }
+    }
+
 
 }

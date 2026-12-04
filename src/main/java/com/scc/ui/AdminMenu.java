@@ -42,18 +42,6 @@ public class AdminMenu {
             System.out.println("===========================");
             System.out.print("Enter Choice: ");
             String choice = scanner.nextLine().trim();
-            if (choice.equals("6")) {
-
-                activityLogDao.logAction(
-                        admin.user_id(),
-                        "LOGOUT",
-                        "User " + admin.username() + " (ID: " + admin.user_id() + ") logged out."
-                );
-
-                loggedIn = false;
-                System.out.println("Logging out...");
-            }
-
 
             switch (choice) {
 
@@ -69,8 +57,9 @@ public class AdminMenu {
                         System.out.println("[3] Approve User Registration");
                         System.out.println("[4] Add New User");
                         System.out.println("[5] Update User Role/Status");
-                        System.out.println("[6] Delete User Account");
-                        System.out.println("[7] Back");
+                        System.out.println("[6] Update User Information");
+                        System.out.println("[7] Delete User Account");
+                        System.out.println("[8] Back");
                         System.out.println("===========================");
                         System.out.print("Enter Choice: ");
 
@@ -93,9 +82,12 @@ public class AdminMenu {
                                 updateUser(admin);
                                 break;
                             case "6":
-                                deleteUser(admin);
+                                updateUserInformation(admin);
                                 break;
                             case "7":
+                                deleteUser(admin);
+                                break;
+                            case "8":
                                 manageUsers = false;
                                 System.out.println("Returning to Admin Main Menu...");
                                 break;
@@ -119,6 +111,17 @@ public class AdminMenu {
 
                 case "5":
                     manageAuditLogs(admin);
+                    break;
+
+                case "6":
+                    activityLogDao.logAction(
+                            admin.user_id(),
+                            "LOGOUT",
+                            "User " + admin.username() + " (ID: " + admin.user_id() + ") logged out."
+                    );
+
+                    loggedIn = false;
+                    System.out.println("Logging out...");
                     break;
 
                 default:
@@ -375,22 +378,199 @@ public class AdminMenu {
     }
 
 
+    private void updateUserInformation(User currentAdmin) {
+
+        System.out.println("\n========== UPDATE USER INFORMATION ==========");
+
+        // Display available users
+        List<User> users = userDao.getAllUser();
+
+        if (users.isEmpty()) {
+            System.out.println("No users found.");
+            return;
+        }
+
+        System.out.println("\n==================== ALL REGISTERED USERS ====================");
+
+        System.out.println("+------+-----------------+----------------------+---------------+--------------------+----------+");
+
+        System.out.printf("| %-4s | %-15s | %-20s | %-13s | %-18s | %-8s |%n",
+                "ID", "Username", "Name", "Contact", "Role", "Status");
+
+        System.out.println("+------+-----------------+----------------------+---------------+--------------------+----------+");
+
+        for (User user : users) {
+
+            System.out.printf("| %-4d | %-15s | %-20s | %-13s | %-18s | %-8s |%n",
+                    user.user_id(),
+                    user.username(),
+                    user.name(),
+                    user.contact(),
+                    user.role(),
+                    user.status());
+        }
+
+        System.out.println("+------+-----------------+----------------------+---------------+--------------------+----------+");
+
+
+        // Select user
+        int userId = readIntInput("\nEnter User ID to update: ");
+
+        User selectedUser = null;
+
+        for (User user : users) {
+            if (user.user_id() == userId) {
+                selectedUser = user;
+                break;
+            }
+        }
+
+        if (selectedUser == null) {
+            System.out.println("User ID not found.");
+            return;
+        }
+
+        // Display selected account
+        System.out.println("\n========== SELECTED USER ==========");
+        System.out.println("User ID: " + selectedUser.user_id());
+        System.out.println("Username: " + selectedUser.username());
+        System.out.println("Full Name: " + selectedUser.name());
+        System.out.println("Contact: " + selectedUser.contact());
+
+        // Select information to update
+        System.out.println("\n========== SELECT INFORMATION ==========");
+        System.out.println("[1] Update Username");
+        System.out.println("[2] Update Full Name");
+        System.out.println("[3] Update Contact Number");
+        System.out.println("[4] Back");
+
+        System.out.print("Enter choice: ");
+        String choice = scanner.nextLine().trim();
+
+        String field;
+        String newValue;
+
+        switch (choice) {
+
+            case "1":
+                field = "username";
+                System.out.print("Enter New Username: ");
+                newValue = scanner.nextLine().trim();
+                break;
+
+            case "2":
+                field = "name";
+                System.out.print("Enter New Full Name: ");
+                newValue = scanner.nextLine().trim();
+                break;
+
+            case "3":
+                field = "contact";
+                System.out.print("Enter New Contact Number: ");
+                newValue = scanner.nextLine().trim();
+                break;
+
+            case "4":
+                return;
+
+            default:
+                System.out.println("Invalid choice!");
+                return;
+        }
+
+        // Confirm update
+        System.out.print("\nConfirm changes? (Y/N): ");
+        String confirm = scanner.nextLine().trim();
+
+        if (confirm.equalsIgnoreCase("N")) {
+            System.out.println("Update cancelled.");
+            return;
+        }
+
+        if (!confirm.equalsIgnoreCase("Y")) {
+            System.out.println("Invalid confirmation. Update cancelled.");
+            return;
+        }
+
+        // Update database
+        if (userDao.updateUserInformation(
+                userId, field, newValue)) {
+
+            activityLogDao.logAction(
+                    currentAdmin.user_id(),
+                    "ACCOUNT_MANAGEMENT",
+                    "Admin " + currentAdmin.user_id()
+                            + " updated " + field
+                            + " of user ID " + userId + "."
+            );
+        }
+    }
+
+
+
+
     private void addNewUser(User currentAdmin) {
 
-        System.out.println("\n========== ADD NEW USER ==========");
+        String username;
+        String name;
+        String password;
+        String contact;
 
-        System.out.print("Enter Username: ");
-        String username = scanner.nextLine().trim();
+        while (true) {
 
-        System.out.print("Enter Full Name: ");
-        String name = scanner.nextLine().trim();
+            System.out.println("\n========== ADD NEW USER ==========");
 
-        System.out.print("Enter Password: ");
-        String password = scanner.nextLine().trim();
+            System.out.print("Enter Username: ");
+            username = scanner.nextLine().trim();
 
-        System.out.print("Enter Contact: ");
-        String contact = scanner.nextLine().trim();
+            System.out.print("Enter Full Name: ");
+            name = scanner.nextLine().trim();
 
+            System.out.print("Enter Password: ");
+            password = scanner.nextLine();
+
+            System.out.print("Enter Contact: ");
+            contact = scanner.nextLine().trim();
+
+            // Validate all fields
+            StringBuilder errors = new StringBuilder();
+
+            if (username.isBlank()) {
+                errors.append("[!] Username is required.\n");
+            } else if (username.matches(".*\\s.*")) {
+                errors.append("[!] Username must not contain spaces.\n");
+            }
+
+            if (name.isBlank()) {
+                errors.append("[!] Name is required.\n");
+            } else if (!name.matches("[\\p{L}]+(?:[ .'-]+[\\p{L}]+)+")) {
+                errors.append("[!] Enter a valid full name (first and last name).\n");
+            }
+
+            if (password.length() < 6) {
+                errors.append("[!] Password must be at least 6 characters long.\n");
+            } else if (password.matches(".*\\s.*")) {
+                errors.append("[!] Password must not contain spaces.\n");
+            }
+
+            if (!contact.matches("[0-9]{11}")) {
+                errors.append("[!] Contact number must contain exactly 11 digits.\n");
+            }
+
+            // Display all errors
+            if (errors.length() > 0) {
+
+                System.out.println("\n========== INPUT ERRORS ==========");
+                System.out.print(errors);
+                System.out.println("Please enter the information again.\n");
+
+                continue;
+            }
+
+            break;
+        }
+
+        // Role selection
         String role = readValidRole();
 
         if (role == null) {
@@ -398,6 +578,7 @@ public class AdminMenu {
             return;
         }
 
+        // Display user details
         System.out.println("\n========== USER DETAILS ==========");
         System.out.println("Username: " + username);
         System.out.println("Name: " + name);
@@ -405,14 +586,23 @@ public class AdminMenu {
         System.out.println("Role: " + role);
         System.out.println("Status: APPROVED");
 
-        System.out.print("\nConfirm adding this user? (Y/N): ");
-        String confirm = scanner.nextLine().trim();
+        // Confirmation
+        while (true) {
 
-        if (!confirm.equalsIgnoreCase("Y")) {
-            System.out.println("Operation cancelled.");
-            return;
+            System.out.print("\nConfirm adding this user? (Y/N): ");
+            String confirm = scanner.nextLine().trim();
+
+            if (confirm.equalsIgnoreCase("Y")) {
+                break;
+            } else if (confirm.equalsIgnoreCase("N")) {
+                System.out.println("Operation cancelled.");
+                return;
+            } else {
+                System.out.println("Invalid input! Please enter Y or N.");
+            }
         }
 
+        // Save user
         if (userDao.addUser(username, name, password, contact, role)) {
 
             activityLogDao.logAction(
@@ -424,6 +614,7 @@ public class AdminMenu {
             );
         }
     }
+
 
 
     private void deleteUser(User currentAdmin) {

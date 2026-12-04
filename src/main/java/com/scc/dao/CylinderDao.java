@@ -253,6 +253,46 @@ public class CylinderDao {
         return cylinders;
     }
 
+
+    public List<Cylinder> getCylindersForRefilling() {
+
+        List<Cylinder> cylinders = new ArrayList<>();
+
+        String sql = """
+        SELECT *
+        FROM lpg_cylinders
+        WHERE status = 'FOR REFILLING'
+          AND condition = 'GOOD'
+        ORDER BY cylinder_id ASC
+        """;
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql);
+             ResultSet rs = pstmt.executeQuery()) {
+
+            while (rs.next()) {
+                cylinders.add(new Cylinder(
+                        rs.getInt("cylinder_id"),
+                        (Integer) rs.getObject("customer_id"),
+                        rs.getString("size"),
+                        rs.getDouble("price"),
+                        rs.getString("condition"),
+                        rs.getString("status"),
+                        rs.getDouble("deposit_paid")
+                ));
+            }
+
+        } catch (SQLException e) {
+            System.out.println(
+                    "Error retrieving cylinders for refilling: " + e.getMessage()
+            );
+        }
+
+        return cylinders;
+    }
+
+
+
     public boolean updateCylinderMaintenanceStatus(
             int cylinderId,
             String condition,
