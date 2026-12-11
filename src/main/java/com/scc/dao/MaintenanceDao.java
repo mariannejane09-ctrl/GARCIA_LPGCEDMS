@@ -66,17 +66,17 @@ public class MaintenanceDao {
 
             System.out.println("\n===== MAINTENANCE RECORDS =====");
 
-            System.out.printf("%-5s | %-10s | %-6s | %-12s | %-15s | %-20s%n",
+            System.out.printf("%-5s | %-10s | %-6s | %-12s | %-25s | %-20s%n",
                     "ID", "CYLINDER", "SIZE", "STAFF", "TYPE", "STATUS");
 
-            System.out.println("--------------------------------------------------------------------------");
+            System.out.println("-------------------------------------------------------------------------------------");
 
             boolean hasRecords = false;
 
             while (rs.next()) {
                 hasRecords = true;
 
-                System.out.printf("%-5d | %-10d | %-6s | %-12s | %-15s | %-20s%n",
+                System.out.printf("%-5d | %-10d | %-6s | %-12s | %-25s | %-20s%n",
                         rs.getInt("maintenance_id"),
                         rs.getInt("cylinder_id"),
                         rs.getString("size"),
@@ -242,10 +242,6 @@ public class MaintenanceDao {
 
                 // 4. Commit all changes
                 conn.commit();
-
-                System.out.println("Cylinder refilled successfully!");
-                System.out.println("New condition: GOOD");
-                System.out.println("New status: AVAILABLE");
 
                 return true;
 

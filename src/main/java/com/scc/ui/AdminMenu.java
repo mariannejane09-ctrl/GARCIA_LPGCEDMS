@@ -55,11 +55,12 @@ public class AdminMenu {
                         System.out.println("[1] View Users");
                         System.out.println("[2] View Pending User Approvals");
                         System.out.println("[3] Approve User Registration");
-                        System.out.println("[4] Add New User");
-                        System.out.println("[5] Update User Role/Status");
-                        System.out.println("[6] Update User Information");
-                        System.out.println("[7] Delete User Account");
-                        System.out.println("[8] Back");
+                        System.out.println("[4] Reject User Registration");
+                        System.out.println("[5] Add New User");
+                        System.out.println("[6] Update User Role/Status");
+                        System.out.println("[7] Update User Information");
+                        System.out.println("[8] Delete User Account");
+                        System.out.println("[9] Back");
                         System.out.println("===========================");
                         System.out.print("Enter Choice: ");
 
@@ -76,18 +77,20 @@ public class AdminMenu {
                                 approvedUser(admin);
                                 break;
                             case "4":
-                                addNewUser(admin);
+                                rejectUser(admin);
                                 break;
                             case "5":
-                                updateUser(admin);
+                                addNewUser(admin);
                                 break;
                             case "6":
-                                updateUserInformation(admin);
+                                updateUser(admin);
                                 break;
                             case "7":
-                                deleteUser(admin);
+                                updateUserInformation(admin);
                                 break;
                             case "8":
+                                deleteUser(admin);
+                            case "9":
                                 manageUsers = false;
                                 System.out.println("Returning to Admin Main Menu...");
                                 break;
@@ -336,6 +339,57 @@ public class AdminMenu {
         }
     }
 
+    private void rejectUser(User currentAdmin) {
+
+        List<User> pendingUsers = userDao.getPendingUser();
+
+        displayUserTable(pendingUsers, "PENDING APPROVALS");
+
+        if (pendingUsers.isEmpty()) {
+            return;
+        }
+
+        int userId = readIntInput(
+                "Enter User ID to reject (or 0 to cancel): "
+        );
+
+        if (userId == 0) {
+            System.out.println("Operation cancelled.");
+            return;
+        }
+
+        boolean exists = pendingUsers.stream()
+                .anyMatch(u -> u.user_id() == userId);
+
+        if (!exists) {
+            System.out.println("User ID not found in pending approvals.");
+            return;
+        }
+
+        System.out.print(
+                "Are you sure you want to reject User ID "
+                        + userId + "? (Y/N): "
+        );
+
+        String confirmation = scanner.nextLine().trim();
+
+        if (!confirmation.equalsIgnoreCase("Y")) {
+            System.out.println("Operation cancelled.");
+            return;
+        }
+
+        if (userDao.rejectUser(userId)) {
+
+            activityLogDao.logAction(
+                    currentAdmin.user_id(),
+                    "ACCOUNT_MANAGEMENT",
+                    "Admin " + currentAdmin.user_id()
+                            + " rejected User " + userId + "."
+            );
+
+        }
+    }
+
     private void updateUser(User currentAdmin) {
         List<User> users = userDao.getAllUser();
         displayUserTable(users, "SELECT USER TO UPDATE");
@@ -351,7 +405,18 @@ public class AdminMenu {
         }
 
         if (userId == currentAdmin.user_id()) {
-            System.out.println(" -> [WARNING] Modifying current active Admin is restricted");
+            System.out.println(
+                    " -> [WARNING] You cannot modify your own role or status."
+            );
+            return;
+        }
+
+        boolean exists = users.stream()
+                .anyMatch(u -> u.user_id() == userId);
+
+        if (!exists) {
+            System.out.println("User ID not found.");
+            return;
         }
 
         String newRole = readValidRole();
@@ -725,8 +790,10 @@ public class AdminMenu {
         boolean managing = true;
 
         while (managing) {
-
-            System.out.println("\n========== MANAGE LPG ASSETS ==========");
+            System.out.println("\n+=========================+");
+            System.out.println("|       MANAGE LPG        |");
+            System.out.println("|         ASSETS          |");
+            System.out.println("+=========================+");
             System.out.println("[1] View All Cylinders");
             System.out.println("[2] View Available Cylinders");
             System.out.println("[3] Add New Cylinder");
@@ -871,7 +938,6 @@ public class AdminMenu {
 
             if (cylinderDao.addCylinder(size, price, quantity)) {
 
-                System.out.println(quantity + " cylinder(s) successfully added!");
 
                 activityLogDao.logAction(
                         admin.user_id(),
@@ -955,20 +1021,21 @@ public class AdminMenu {
         }
 
         System.out.printf(
-                "%-5s %-15s %-20s %-15s %-12s %-12s %-12s %-12s%n",
-                "ID", "CUSTOMER", "STAFF", "TYPE",
+                "%-5s %-15s %-15s %-12s %-12s %-12s %-12s%n",
+                "ID", "CUSTOMER", "TYPE",
                 "AMOUNT", "DEPOSIT", "CREDIT", "EXCHANGE"
         );
 
-        System.out.println("------------------------------------------------------------------------------------------------");
+        System.out.println(
+                "-------------------------------------------------------------------------------------"
+        );
 
         for (Transaction transaction : transactions) {
 
             System.out.printf(
-                    "%-5d %-15s %-20s %-15s ₱%-11.2f ₱%-11.2f ₱%-11.2f %-12s%n",
+                    "%-5d %-15s %-15s ₱%-11.2f ₱%-11.2f ₱%-11.2f %-12s%n",
                     transaction.transaction_id(),
                     transaction.customer_name(),
-                    transaction.staff_name(),
                     transaction.transaction_type(),
                     transaction.amount(),
                     transaction.deposit_amount(),
@@ -977,7 +1044,10 @@ public class AdminMenu {
             );
         }
 
-        System.out.println("------------------------------------------------------------------------------------------------");
+        System.out.println(
+                "-------------------------------------------------------------------------------------"
+        );
+
     }
 
     private void generateReports() {

@@ -106,8 +106,24 @@ public class UserDao {
             try (ResultSet rs = pstmt.executeQuery()) {
                 if (rs.next()) {
                     String status = rs.getString("status");
-                    if ("PENDING".equalsIgnoreCase(status)) {
-                        System.out.println(" - > Account is pending, waiting for Approval");
+                    if (!"APPROVED".equalsIgnoreCase(status)) {
+
+                        if ("PENDING".equalsIgnoreCase(status)) {
+                            System.out.println(
+                                    "Account is pending. Please wait for admin approval."
+                            );
+
+                        } else if ("REJECTED".equalsIgnoreCase(status)) {
+                            System.out.println(
+                                    "Your registration has been rejected. Please contact the administrator."
+                            );
+
+                        } else {
+                            System.out.println(
+                                    "Your account is not approved for login."
+                            );
+                        }
+
                         return null;
                     }
                     return new User(
@@ -183,26 +199,73 @@ public class UserDao {
     }
 
     public boolean approveUser(int userId) {
-        String sql = "UPDATE users SET status = 'APPROVED' WHERE user_id = ?";
+
+        String sql = """
+        UPDATE users
+        SET status = 'APPROVED'
+        WHERE user_id = ?
+          AND status = 'PENDING'
+        """;
 
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement pstmt = conn.prepareStatement(sql)) {
 
             pstmt.setInt(1, userId);
+
             int rowsUpdated = pstmt.executeUpdate();
 
             if (rowsUpdated > 0) {
-                System.out.println(" -> User ID: " + userId + " approved successfully!");
+                System.out.println(
+                        "User ID: " + userId + " approved successfully!"
+                );
                 return true;
             } else {
-                System.out.println("-> ID not found");
+                System.out.println(
+                        "User not found or account is no longer pending."
+                );
             }
-        } catch (Exception e) {
-            System.out.println("Error approving all users: " + e.getMessage());
+
+        } catch (SQLException e) {
+            System.err.println("Error approving user: " + e.getMessage());
         }
 
         return false;
     }
+
+    public boolean rejectUser(int userId) {
+
+        String sql = """
+        UPDATE users
+        SET status = 'REJECTED'
+        WHERE user_id = ?
+          AND status = 'PENDING'
+        """;
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setInt(1, userId);
+
+            int rowsUpdated = pstmt.executeUpdate();
+
+            if (rowsUpdated > 0) {
+                System.out.println(
+                        "User ID: " + userId + " rejected successfully!"
+                );
+                return true;
+            } else {
+                System.out.println(
+                        "User not found or account is no longer pending."
+                );
+            }
+
+        } catch (SQLException e) {
+            System.err.println("Error rejecting user: " + e.getMessage());
+        }
+
+        return false;
+    }
+
 
     public boolean updateUserAndStatus(int userId, String newRoles, String newStatus) {
 
@@ -216,29 +279,96 @@ public class UserDao {
             return false;
         }
 
-        String sql = "UPDATE users SET role = ?, status = ? WHERE user_id = ?";
+        String checkUserSql = """
+            SELECT role, status
+            FROM users
+            WHERE user_id = ?
+            """;
 
-        try (
-                Connection conn = DatabaseConnection.getConnection();
-                PreparedStatement pstmt = conn.prepareStatement(sql)) {
+        String checkAdminSql = """
+            SELECT COUNT(*)
+            FROM users
+            WHERE role = 'ADMIN'
+              AND status = 'APPROVED'
+            """;
 
-            pstmt.setString(1, newRoles.toUpperCase());
-            pstmt.setString(2, newStatus.toUpperCase());
-            pstmt.setInt(3, userId);
+        String updateSql = """
+            UPDATE users
+            SET role = ?, status = ?
+            WHERE user_id = ?
+            """;
 
-            int rowsUpdated = pstmt.executeUpdate();
-            if (rowsUpdated > 0) {
-                System.out.println(" -> User ID: " + userId + " updated successfully!");
-                return true;
-            } else {
-                System.out.println(" -> User ID not found.");
+        try (Connection conn = DatabaseConnection.getConnection()) {
+
+            // STEP 1: Check if the selected user exists
+            try (PreparedStatement checkUser =
+                         conn.prepareStatement(checkUserSql)) {
+
+                checkUser.setInt(1, userId);
+
+                try (ResultSet rs = checkUser.executeQuery()) {
+
+                    if (!rs.next()) {
+                        System.out.println(" -> User ID not found.");
+                        return false;
+                    }
+
+                    String currentRole = rs.getString("role");
+                    String currentStatus = rs.getString("status");
+
+                    // STEP 2: Protect the last approved Admin
+                    boolean isApprovedAdmin =
+                            "ADMIN".equalsIgnoreCase(currentRole)
+                                    && "APPROVED".equalsIgnoreCase(currentStatus);
+
+                    boolean willLoseAdminStatus =
+                            !"ADMIN".equalsIgnoreCase(newRoles)
+                                    || !"APPROVED".equalsIgnoreCase(newStatus);
+
+                    if (isApprovedAdmin && willLoseAdminStatus) {
+
+                        try (Statement stmt = conn.createStatement();
+                             ResultSet adminCount =
+                                     stmt.executeQuery(checkAdminSql)) {
+
+                            if (adminCount.next()
+                                    && adminCount.getInt(1) <= 1) {
+
+                                System.out.println(
+                                        " -> Cannot modify the last approved Admin account."
+                                );
+                                return false;
+                            }
+                        }
+                    }
+                }
             }
-            return false;
+
+            // STEP 3: Update the user's role and status
+            try (PreparedStatement pstmt =
+                         conn.prepareStatement(updateSql)) {
+
+                pstmt.setString(1, newRoles.toUpperCase(Locale.ROOT));
+                pstmt.setString(2, newStatus.toUpperCase(Locale.ROOT));
+                pstmt.setInt(3, userId);
+
+                int rowsUpdated = pstmt.executeUpdate();
+
+                if (rowsUpdated > 0) {
+                    System.out.println(
+                            " -> User ID: " + userId + " updated successfully!"
+                    );
+                    return true;
+                }
+            }
+
         } catch (SQLException e) {
             System.err.println("Error updating user: " + e.getMessage());
         }
+
         return false;
     }
+
 
 
 
@@ -451,6 +581,7 @@ public class UserDao {
                 (
                         status.equalsIgnoreCase("APPROVED")
                                 || status.equalsIgnoreCase("PENDING")
+                                || status.equalsIgnoreCase("REJECTED")
                 );
     }
 
